@@ -79,10 +79,12 @@ test.describe('demo behaviour', () => {
 });
 
 test.describe('production path with stubbed providers', () => {
+  // Pin Dag so these tests don't depend on the wall clock (after 22:30 the app is in night idle).
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => { if (!localStorage.getItem('hemma.prefs')) localStorage.setItem('hemma.prefs', JSON.stringify({ v: 1, mode: 'day' })); });
+  });
   test('resolves the site id, shows city-bound departures and normal status', async ({ page }) => {
     await stubApis(page);
-    // pin Dag so the departure count does not depend on the wall clock
-    await page.addInitScript(() => { if (!localStorage.getItem('hemma.prefs')) localStorage.setItem('hemma.prefs', JSON.stringify({ v: 1, mode: 'day' })); });
     await page.goto('');
     await expect(page.locator('.area-metro .dep')).toHaveCount(3);
     await expect(page.locator('.area-metro')).not.toContainText('Norsborg');
