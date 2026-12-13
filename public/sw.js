@@ -25,7 +25,7 @@ self.addEventListener('fetch', (e) => {
   if (req.mode === 'navigate') {
     // Network first so updates land; fall back to the cached shell when offline.
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' }) // always revalidate HTML so it never points at assets from an old deploy
         .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(SCOPE, copy)); return res; })
         .catch(() => caches.match(SCOPE)),
     );

@@ -156,3 +156,13 @@ test.describe('settings fields', () => {
     expect(page.url()).not.toContain('sp_client');
   });
 });
+
+test('recovers from a stale page whose script 404s (old deploy cached), never white', async ({ page }) => {
+  test.setTimeout(40_000);
+  let failed = 0;
+  await page.route(/\/assets\/index-.*\.js$/, (r) => (failed++ === 0 ? r.fulfill({ status: 404, body: '' }) : r.continue()));
+  await page.goto('?demo=true&mode=day');
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(17, 27, 21)');
+  await expect(page.locator('.dash')).toBeVisible({ timeout: 20_000 });
+  expect(page.url()).not.toContain('_r=');
+});

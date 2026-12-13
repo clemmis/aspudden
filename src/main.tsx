@@ -8,6 +8,13 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 
 boot().finally(() => {
   render(<ErrorBoundary><Dashboard /></ErrorBoundary>, document.getElementById('app')!);
+  (window as unknown as { __hemmaBooted?: boolean }).__hemmaBooted = true;
+  // drop the cache-busting marker added by boot-guard.js
+  if (location.search.includes('_r=')) {
+    const u = new URL(location.href);
+    u.searchParams.delete('_r');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }
 });
 
 // Service worker: app shell, fonts and hashed assets only. Never API responses or tokens.
