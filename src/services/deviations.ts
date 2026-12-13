@@ -20,12 +20,14 @@ interface RawDeviation {
 const segment = new Set(ROUTE_SEGMENT.map(norm));
 
 const RE_FACILITY = /\b(hiss|hissen|hissar|rulltrappa|rulltrappan|rulltrappor|entré|entrén|uppgång|uppgången|ingång|toalett)/;
-const RE_SUSPENDED = /(inställd|ingen trafik|trafiken är avstängd|avstängd|trafikstopp|stopp i trafiken)/;
+const RE_SUSPENDED = /(trafiken är inställd|trafiken inställd|inställd trafik|inställda tåg|ingen trafik|trafiken är avstängd|trafikstopp|stopp i trafiken)/;
+const RE_TRAIN = /(trafik|tåg|tågen|spår|signal)/;
 const RE_MAJOR = /(begränsad|stora förseningar|större förseningar|kraftiga förseningar|ersättningsbuss|stannar inte|passerar utan uppehåll|glesare trafik|färre avgångar|kortare tåg)/;
 
 export function classify(text: string): { severity: Severity; affectsTraffic: boolean } {
   const t = text.toLocaleLowerCase('sv-SE');
-  if (RE_FACILITY.test(t) && !RE_SUSPENDED.test(t) && !RE_MAJOR.test(t)) return { severity: 'info', affectsTraffic: false };
+  // Lifts, escalators, entrances: station facilities, not train service (e.g. "Avstängd hiss vid Zinkensdamm").
+  if (RE_FACILITY.test(t) && !RE_TRAIN.test(t.replace(/tillgänglighet\w*/g, ''))) return { severity: 'info', affectsTraffic: false };
   if (RE_SUSPENDED.test(t)) return { severity: 'suspended', affectsTraffic: true };
   if (RE_MAJOR.test(t)) return { severity: 'major', affectsTraffic: true };
   return { severity: 'minor', affectsTraffic: true };

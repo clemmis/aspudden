@@ -31,7 +31,7 @@ test.describe('demo behaviour', () => {
     await page.getByRole('button', { name: /Tillbaka/ }).click();
     await page.getByRole('button', { name: /Tunnelbana, visa/ }).click();
     await expect(page.getByRole('dialog')).toContainText('Pågående störningar');
-    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Tillbaka/ }).click();
     await page.getByRole('button', { name: /Spotify, visa/ }).click();
     await expect(page.getByRole('dialog', { name: 'Spotify' })).toContainText('Holocene');
     await page.getByRole('button', { name: 'Pausa' }).click();
@@ -110,7 +110,7 @@ test.describe('production path with stubbed providers', () => {
   });
 
   test('all providers down: honest error states, clock still runs', async ({ page }) => {
-    await page.route('https://**', (r) => (r.request().url().startsWith('http://localhost') ? r.continue() : r.abort()));
+    await page.route((u) => u.protocol === 'https:', (r) => r.abort());
     await page.goto('');
     await expect(page.locator('.area-weather')).toContainText('Väderdata ej tillgänglig');
     await expect(page.locator('.area-metro')).toContainText('Avgångar ej tillgängliga');
@@ -119,10 +119,11 @@ test.describe('production path with stubbed providers', () => {
   });
 
   test('recovers when the network comes back', async ({ page, context }) => {
-    await page.route('https://**', (r) => r.abort());
+    const block = (u: URL) => u.protocol === 'https:';
+    await page.route(block, (r) => r.abort());
     await page.goto('');
     await expect(page.locator('.area-weather')).toContainText('Väderdata ej tillgänglig');
-    await page.unroute('https://**');
+    await page.unroute(block);
     await stubApis(page);
     await context.setOffline(true);
     await context.setOffline(false); // fires 'online' → pollers retry immediately

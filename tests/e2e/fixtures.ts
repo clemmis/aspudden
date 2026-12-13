@@ -10,7 +10,7 @@ function local(epoch: number) {
 
 export async function stubApis(page: Page, opts: { deviations?: 'ok' | 'fail' | 'major'; weather?: 'ok' | 'fail' } = {}) {
   const now = Date.now();
-  await page.route('https://transport.integration.sl.se/v1/sites**', (r) => {
+  await page.route((u) => u.host === 'transport.integration.sl.se', (r) => {
     const url = new URL(r.request().url());
     if (url.pathname.endsWith('/departures')) {
       const mk = (min: number, dest: string, dir: number) => ({
@@ -21,7 +21,7 @@ export async function stubApis(page: Page, opts: { deviations?: 'ok' | 'fail' | 
     }
     return r.fulfill({ json: [{ id: 1, name: 'Aspö' }, { id: SITE_ID, name: 'Aspudden', stop_areas: [{ type: 'METROSTN' }] }, { id: 7, name: 'Aspuddens skola' }] });
   });
-  await page.route('https://deviations.integration.sl.se/**', (r) => {
+  await page.route((u) => u.host === 'deviations.integration.sl.se', (r) => {
     if (opts.deviations === 'fail') return r.abort();
     if (opts.deviations === 'major') {
       return r.fulfill({ json: [{ deviation_case_id: 9, version: 1, publish: { from: local(now - 600_000), upto: local(now + 3600_000) },
@@ -29,7 +29,7 @@ export async function stubApis(page: Page, opts: { deviations?: 'ok' | 'fail' | 
     }
     return r.fulfill({ json: [] });
   });
-  await page.route('https://api.open-meteo.com/**', async (r) => {
+  await page.route((u) => u.host === 'api.open-meteo.com', async (r) => {
     if (opts.weather === 'fail') return r.abort();
     const h0 = Math.floor(now / 3600_000) * 3600;
     const hours = Array.from({ length: 48 }, (_, i) => h0 + i * 3600);

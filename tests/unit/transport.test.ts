@@ -118,6 +118,9 @@ describe('disruption relevance', () => {
     expect(classify('Begränsad trafik på röda linjen').severity).toBe('major');
     expect(classify('Förseningar på grund av signalfel').severity).toBe('minor');
     expect(classify('Hissen ur funktion')).toEqual({ severity: 'info', affectsTraffic: false });
+    // real SL message seen live 2026-12-13
+    expect(classify('Avstängd hiss vid Zinkensdamm En av hissarna vid Zinkensdamm är avstängd på grund av tekniskt fel. Hissen omfattas av tillgänglighetsgarantin.')).toEqual({ severity: 'info', affectsTraffic: false });
+    expect(classify('Inställda tåg mellan Liljeholmen och Slussen. Trafiken är inställd.').severity).toBe('suspended');
   });
 });
 
