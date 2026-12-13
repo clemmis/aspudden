@@ -48,6 +48,7 @@ worker/       optional Cloudflare Worker SL proxy (not deployed)
 - Preact and TypeScript. The only runtime dependency besides Preact is the handful of tree-shaken Lucide icons. The JS bundle is about 30 KB gzipped and the CSS about 5 KB.
 - The 1280×800 design is expressed in `rem`, and `html { font-size: min(1.25vw, 2vh) }` scales it to whatever CSS viewport the frame reports. Tests cover 1024×600, 962×601 and 1280×752.
 - Polling intervals are 60 s for departures, 60 s for line 13 deviations (station and planned queries every 5th cycle), 15 min for weather, and 12 s, 45 s or 90 s for Spotify (playing, paused or idle). Departures, deviations and Spotify pause while night mode is idle. Countdowns are recomputed locally at each minute boundary. The Spotify progress bar is a CSS transform transition, so nothing ticks every second on the dashboard.
+- Deploy safety: the service worker revalidates `index.html` on every load, the dark background is inlined in the HTML, and `public/boot-guard.js` reloads with a cache-buster if the app hasn't started within 10 s (at most 3 tries per 10 min). A cached page from an older deploy therefore can't leave the frame white.
 - Stale data: after 2 min (departures), 3 min (deviations) or 60 min (weather) the card shows "Ej uppdaterad". "Normal trafik" is shown only after a successful deviations check less than 3 minutes old with no relevant active disruption. Otherwise the card shows "Trafikstatus ej tillgänglig".
 
 ## Data sources and what is verified
