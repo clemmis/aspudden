@@ -201,6 +201,14 @@ export async function boot(): Promise<void> {
   if (DEMO) {
     spotify.spotifyConn.set(scenarios.has('disconnected') ? 'disconnected' : 'connected');
   } else {
+    // One-time setup link: ?sp_client=<Client ID> stores the (public) Spotify Client ID and is stripped from the URL.
+    const sp = params.get('sp_client');
+    if (sp !== null) {
+      if (/^[0-9a-zA-Z]{20,64}$/.test(sp)) updatePrefs((x) => { x.spotify.clientId = sp; });
+      const u = new URL(location.href);
+      u.searchParams.delete('sp_client');
+      history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
     spotify.configureSpotify(prefs.get().spotify.clientId);
     try { await spotify.handleCallback(); } catch { spotify.spotifyError.set('Inloggningen misslyckades'); }
   }

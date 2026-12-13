@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Mode, ModeChoice } from '../types';
 import { APP_VERSION, MODE_LABEL } from '../config/defaults';
 import { useStore } from '../state/store';
 import { defaultPrefs, prefs, updatePrefs, type OverrideDuration, type Prefs } from '../state/prefs';
-import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, playbackP, siteCandidates, weatherP } from '../state/app';
+import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, siteCandidates, weatherP } from '../state/app';
 import { beginLogin, configureSpotify, disconnect, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
 import { fully } from '../services/brightness';
 import { formatTime } from '../utils/time';
@@ -16,12 +16,36 @@ function Row({ label, children, id }: { label: string; children: ComponentChildr
 
 const ago = (t: number | null) => (t ? formatTime(t) : '–');
 
+/**
+ * Text/number field that keeps its own draft while focused and commits on blur or Enter.
+ * Background refreshes (weather, SL, Spotify polls) re-render Settings every few seconds; a field bound
+ * directly to the stored preference would be reset to the stored value mid-typing (the bug seen on the frame).
+ */
+function Field({ id, value, onCommit, type = 'text', inputMode, placeholder }: {
+  id: string; value: string; onCommit: (v: string) => void;
+  type?: 'text' | 'number'; inputMode?: 'text' | 'numeric' | 'decimal'; placeholder?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  const editing = useRef(false);
+  useEffect(() => { if (!editing.current) setDraft(value); }, [value]);
+  const commit = () => { editing.current = false; if (draft !== value) onCommit(draft); };
+  return (
+    <input id={id} type={type as 'text'} inputMode={inputMode} placeholder={placeholder} value={draft}
+      autoComplete="off" autoCapitalize="off" autoCorrect="off" spellcheck={false}
+      onFocus={() => { editing.current = true; }}
+      onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur(); }} />
+  );
+}
+
 export function Settings() {
   const p = useStore(prefs);
   const choice = useStore(modeChoice);
   const conn = useStore(spotifyConn);
   const spErr = useStore(spotifyError);
   const cands = useStore(siteCandidates);
+  const isOffline = useStore(offline);
   const w = useStore(weatherP.state);
   const d = useStore(departuresP.state);
   const v = useStore(deviationsP.state);
@@ -29,10 +53,9 @@ export function Settings() {
   const [confirmReset, setConfirmReset] = useState(false);
   const set = (fn: (x: Prefs) => void) => updatePrefs(fn);
   const numIn = (val: number | null, fn: (n: number | null) => void, min: number, max: number, id: string, allowEmpty = false) => (
-    <input id={id} type="number" inputMode="numeric" min={min} max={max} value={val ?? ''}
-      onChange={(e) => {
-        const raw = (e.currentTarget as HTMLInputElement).value;
-        if (raw === '' && allowEmpty) return fn(null);
+    <Field id={id} type="number" inputMode="numeric" value={val === null ? '' : String(val)}
+      onCommit={(raw) => {
+        if (raw.trim() === '' && allowEmpty) return fn(null);
         const n = Number(raw);
         if (isFinite(n) && n >= min && n <= max) fn(n);
       }} />
@@ -84,8 +107,8 @@ export function Settings() {
         <div class="set-group">
           <h3>Tunnelbana</h3>
           <Row label="Station" id="s-st">
-            <input id="s-st" type="text" value={p.transport.stationName}
-              onChange={(e) => set((x) => { x.transport.stationName = (e.currentTarget as HTMLInputElement).value.trim(); x.transport.siteId = null; })} />
+            <Field id="s-st" value={p.transport.stationName}
+              onCommit={(v) => set((x) => { x.transport.stationName = v.trim(); x.transport.siteId = null; })} />
           </Row>
           <Row label="SL site-ID" id="s-site">
             <span class="val num">{p.transport.siteId ?? 'Slås upp automatiskt'}</span>
@@ -115,21 +138,21 @@ export function Settings() {
           </Row>
           <Row label="Säkerhetsmarginal (min)" id="s-marg">{numIn(p.transport.marginMin, (n) => set((x) => { x.transport.marginMin = n ?? 2; }), 0, 15, 's-marg')}</Row>
           <Row label="Proxy-URL (tomt = direkt mot SL)" id="s-proxy">
-            <input id="s-proxy" type="text" placeholder="https://…" value={p.transport.proxyBase}
-              onChange={(e) => set((x) => { x.transport.proxyBase = (e.currentTarget as HTMLInputElement).value.trim(); })} />
+            <Field id="s-proxy" placeholder="https://…" value={p.transport.proxyBase}
+              onCommit={(v) => set((x) => { x.transport.proxyBase = v.trim(); })} />
           </Row>
         </div>
 
         <div class="set-group">
           <h3>Väder</h3>
           <Row label="Platsnamn" id="s-wn">
-            <input id="s-wn" type="text" value={p.weather.name} onChange={(e) => set((x) => { x.weather.name = (e.currentTarget as HTMLInputElement).value; })} />
+            <Field id="s-wn" value={p.weather.name} onCommit={(v) => set((x) => { x.weather.name = v.trim(); })} />
           </Row>
           <Row label="Latitud" id="s-lat">
-            <input id="s-lat" type="text" inputMode="decimal" value={String(p.weather.lat)} onChange={(e) => { const n = Number((e.currentTarget as HTMLInputElement).value); if (isFinite(n)) set((x) => { x.weather.lat = n; }); }} />
+            <Field id="s-lat" inputMode="decimal" value={String(p.weather.lat)} onCommit={(v) => { const n = Number(v.replace(',', '.')); if (v.trim() && isFinite(n)) set((x) => { x.weather.lat = n; }); }} />
           </Row>
           <Row label="Longitud" id="s-lon">
-            <input id="s-lon" type="text" inputMode="decimal" value={String(p.weather.lon)} onChange={(e) => { const n = Number((e.currentTarget as HTMLInputElement).value); if (isFinite(n)) set((x) => { x.weather.lon = n; }); }} />
+            <Field id="s-lon" inputMode="decimal" value={String(p.weather.lon)} onCommit={(v) => { const n = Number(v.replace(',', '.')); if (v.trim() && isFinite(n)) set((x) => { x.weather.lon = n; }); }} />
           </Row>
           <Row label="Temperaturenhet" id="s-unit">
             <select id="s-unit" value={p.weather.unit} onChange={(e) => { set((x) => { x.weather.unit = (e.currentTarget as HTMLSelectElement).value === 'F' ? 'F' : 'C'; }); weatherP.refresh(); }}>
@@ -145,8 +168,14 @@ export function Settings() {
             <span class="val">{{ unconfigured: 'Ej konfigurerat', disconnected: 'Ej anslutet', connected: 'Anslutet', expired: 'Behöver anslutas igen' }[conn]}</span>
           </Row>
           <Row label="Client ID" id="s-cid">
-            <input id="s-cid" type="text" value={p.spotify.clientId} placeholder="32 tecken"
-              onChange={(e) => { const id = (e.currentTarget as HTMLInputElement).value.trim(); set((x) => { x.spotify.clientId = id; }); if (!DEMO) configureSpotify(id); }} />
+            <Field id="s-cid" value={p.spotify.clientId} placeholder="32 tecken"
+              onCommit={(v) => {
+                const id = v.replace(/\s+/g, '');
+                if (id && !/^[0-9a-zA-Z]{20,64}$/.test(id)) { spotifyError.set('Ogiltigt Client ID'); return; }
+                spotifyError.set(null);
+                set((x) => { x.spotify.clientId = id; });
+                if (!DEMO) configureSpotify(id);
+              }} />
           </Row>
           <Row label="Redirect URI" id="s-ru"><span class="val">{redirectUri()}</span></Row>
           <Row label="Aktiv enhet" id="s-dev"><span class="val">{s.data?.deviceName ?? '–'}</span></Row>
@@ -168,7 +197,7 @@ export function Settings() {
         <div class="set-group">
           <h3>System</h3>
           <Row label="Version" id="s-v"><span class="val">{APP_VERSION}</span></Row>
-          <Row label="Nätverk" id="s-net"><span class="val">{navigator.onLine ? 'Online' : 'Offline'}</span></Row>
+          <Row label="Nätverk" id="s-net"><span class="val">{isOffline ? 'Offline' : 'Online'}</span></Row>
           <Row label="Väder senast" id="s-lw"><span class="val">{ago(w.updatedAt)}{w.error ? ` · ${w.error}` : ''}</span></Row>
           <Row label="Avgångar senast" id="s-ld"><span class="val">{ago(d.updatedAt)}{d.error ? ` · ${d.error}` : ''}</span></Row>
           <Row label="Störningar senast" id="s-lv"><span class="val">{ago(v.updatedAt)}{v.error ? ` · ${v.error}` : ''}</span></Row>

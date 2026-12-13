@@ -67,7 +67,10 @@ worker/       optional Cloudflare Worker SL proxy (not deployed)
 1. You need **Spotify Premium** on the account that owns the developer app. Since 11 Feb / 9 Mar 2026, development-mode apps require it, each developer gets **one** development-mode client ID, and each app allows **at most 5 allowlisted users**.
 2. On developer.spotify.com, create an app with the Web API enabled. Add the redirect URI **exactly** as Settings → Spotify shows it, for example `https://USERNAME.github.io/home-dashboard/`. For local development, add `http://127.0.0.1:5173/home-dashboard/`. Spotify does not accept `localhost`.
 3. Add your Spotify account under *User Management*.
-4. Put the Client ID in the `SPOTIFY_CLIENT_ID` repository variable, or type it into Settings on the frame. It is a public identifier, not a secret.
+4. Give the app the Client ID, which is a public identifier and not a secret. There are three ways:
+   - Open `https://clemmis.github.io/aspudden/?sp_client=YOUR_CLIENT_ID` once on the frame, for example via Fully's Remote Admin → *Load URL* from a laptop. The app stores the ID and removes the parameter from the URL.
+   - Set the `SPOTIFY_CLIENT_ID` repository variable and redeploy. The ID is then built in.
+   - Type it into Settings → Spotify. The field commits on Enter or when you leave it.
 5. On the frame, go to Settings → Spotify → *Anslut Spotify*. You log in once and the app refreshes tokens on its own after that.
 
 The requested scopes are `user-read-playback-state`, `user-read-currently-playing` and `user-modify-playback-state`, and nothing else. The app is a remote control for an existing Connect device and never transfers playback to the frame.

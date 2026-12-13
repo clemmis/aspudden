@@ -131,3 +131,28 @@ test.describe('production path with stubbed providers', () => {
     await expect(page.locator('.area-metro .dep').first()).toBeVisible();
   });
 });
+
+test.describe('settings fields', () => {
+  test('typing survives background re-renders (Spotify Client ID bug)', async ({ page }) => {
+    await page.goto('?demo=true&mode=day');
+    await page.getByRole('button', { name: /Visningsläge/ }).click();
+    await page.getByRole('button', { name: 'Inställningar' }).click();
+    const field = page.locator('#s-cid');
+    await field.click();
+    await page.keyboard.type('a1B2c3D4e5F6');
+    // force a Settings re-render while the field is focused, like a poll result arriving
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+    await expect(page.locator('.set-row .val', { hasText: 'Offline' })).toBeVisible();
+    await page.keyboard.type('g7H8i9J0k1L2m3N4o5P6');
+    await expect(field).toHaveValue('a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6');
+    await page.keyboard.press('Enter');
+    await expect(field).toHaveValue('a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6');
+    await expect(field).toHaveAttribute('autocapitalize', 'off');
+  });
+
+  test('one-time ?sp_client= link stores the Client ID and is stripped from the URL', async ({ page }) => {
+    await page.goto('?sp_client=0123456789abcdef0123456789abcdef');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('hemma.prefs') || '{}').spotify?.clientId)).toBe('0123456789abcdef0123456789abcdef');
+    expect(page.url()).not.toContain('sp_client');
+  });
+});
