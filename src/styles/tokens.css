@@ -1,0 +1,73 @@
+/* Self-hosted fonts (OFL-1.1), latin subset incl. å ä ö. */
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url('../assets/fonts/jost-latin-300-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/jost-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../assets/fonts/dm-sans-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../assets/fonts/dm-sans-latin-500-normal.woff2') format('woff2');
+}
+
+:root {
+  --forest: #202A20;
+  --olive: #3B422C;
+  --moss: #626044;
+  --sage: #858B68;
+  --walnut: #493A2B;
+  --copper: #C49A6C;
+  --linen: #EFE3CC;
+  --muted-linen: #C5BBA3;
+  --soft-sage: #A6B981;
+  --amber: #E2AD61;
+  --terracotta: #B9513C;
+  --night-forest: #111B15;
+
+  --weather-sun: #E8C478;
+  --weather-rain: #9FB4BE;
+
+  --text: var(--linen);
+  --text-2: var(--muted-linen);
+  --accent: var(--copper);
+  --on-accent: #293024;
+
+  --card-bg: rgba(235, 225, 195, 0.045);
+  --card-border: rgba(220, 205, 170, 0.25);
+  --row-hi-bg: rgba(239, 227, 204, 0.08);
+  --row-hi-border: rgba(239, 227, 204, 0.2);
+  --divider: rgba(220, 205, 170, 0.16);
+  --radius: 1.375rem;     /* 22px */
+  --radius-sm: 0.625rem;
+
+  --font-clock: 'Jost', 'DM Sans', system-ui, sans-serif;
+  --font-ui: 'DM Sans', system-ui, sans-serif;
+
+  --dim: 0;
+  --t-mode: 250ms;
+}
+
+/* Scale the whole design from the 1280x800 reference: 1rem = 16px there.
+   The static value is a fallback for WebViews without min(). */
+html {
+  font-size: 16px;
+  font-size: min(1.25vw, 2vh);
+}

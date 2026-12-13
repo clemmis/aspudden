@@ -1,0 +1,112 @@
+# Hemma: home dashboard for the Denver frame
+
+A static, low-power dashboard for a Denver PFF-1042LWMK3 (10.1", 1280×800) running Fully Kiosk Browser. It shows the clock, the weather, city-bound line 13 departures from Aspudden with disruption status, and a Spotify remote. It has four time-of-day modes. The UI is in Swedish.
+
+| Morgon | Dag | Kväll |
+|---|---|---|
+| ![](docs/screenshots/01-morgon.png) | ![](docs/screenshots/02-dag.png) | ![](docs/screenshots/03-kvall.png) |
+| **Natt (vila)** | **Natt (expanderad)** | **Störning** |
+| ![](docs/screenshots/04-natt-vila.png) | ![](docs/screenshots/05-natt-expanderad.png) | ![](docs/screenshots/06-storning.png) |
+
+All screenshots are in `docs/screenshots/`. The reference mockups are in `docs/reference/` (they show the oak frame, which the app does not render).
+
+## Quick start
+
+```bash
+npm ci
+npm run dev                                  # http://localhost:5173/home-dashboard/?demo=true&mode=day
+npm test                                     # unit tests (Vitest)
+npm run build && npx playwright test         # browser tests + screenshots against the built subpath
+```
+
+### Demo mode
+
+Demo mode uses deterministic, clearly marked fictional data and freezes the clock. It never activates without `?demo=true`, and production never falls back to it.
+
+```
+?demo=true&mode=morning|day|evening|night
+&scenario=normal|minor|major|suspended|cancelled|nodepartures|stalemetro|weatherfail|
+          playing|paused|disconnected|nodevice|offline|nightexpanded|walk     (comma-separate to combine)
+&manual=true        show the mode selector in manual state instead of "Auto · X"
+&idle=3             (test hook) night inactivity timeout in seconds
+```
+
+## Architecture
+
+```
+src/
+  services/   weather.ts transport.ts deviations.ts spotify.ts   provider calls + strict normalisers → typed models
+              poller.ts      one loop per source: timeout, no overlap, exponential backoff, Retry-After, online/visibility recovery
+              brightness.ts  software dim overlay + optional Fully Kiosk JS interface
+  state/      prefs.ts (versioned, validated localStorage)  modes.ts (schedule/override logic)  app.ts (wiring)
+  components/ Dashboard Clock Weather Metro Spotify ModeSelector NightScreen Views(expanded) Settings
+  mock/       demo.ts (demo only; raw payloads go through the real normalisers)
+  styles/     tokens.css themes.css layout.css
+worker/       optional Cloudflare Worker SL proxy (not deployed)
+```
+
+- Preact and TypeScript. The only runtime dependency besides Preact is the handful of tree-shaken Lucide icons. The JS bundle is about 30 KB gzipped and the CSS about 5 KB.
+- The 1280×800 design is expressed in `rem`, and `html { font-size: min(1.25vw, 2vh) }` scales it to whatever CSS viewport the frame reports. Tests cover 1024×600, 962×601 and 1280×752.
+- Polling intervals are 60 s for departures, 60 s for line 13 deviations (station and planned queries every 5th cycle), 15 min for weather, and 12 s, 45 s or 90 s for Spotify (playing, paused or idle). Departures, deviations and Spotify pause while night mode is idle. Countdowns are recomputed locally at each minute boundary. The Spotify progress bar is a CSS transform transition, so nothing ticks every second on the dashboard.
+- Stale data: after 2 min (departures), 3 min (deviations) or 60 min (weather) the card shows "Ej uppdaterad". "Normal trafik" is shown only after a successful deviations check less than 3 minutes old with no relevant active disruption. Otherwise the card shows "Trafikstatus ej tillgänglig".
+
+## Data sources and what is verified
+
+| Item | Status |
+|---|---|
+| SL Transport `/v1/sites`, `/v1/sites/{id}/departures` | Written against Trafiklab docs. **Not called live from the build environment** (its network policy blocks SL). |
+| Aspudden site ID | **Not hardcoded.** Resolved at runtime by exact name match from `/v1/sites` and stored in preferences. If several sites match, Settings lets you pick one, so the app never guesses. |
+| Direction | The city-bound `direction_code` is learned from departures whose destination is Ropsten, Gärdet, Karlaplan, Östermalmstorg or T-Centralen. A departure is shown only if its destination proves it passes T-Centralen. Short-turners (for example Liljeholmen or Slussen) are excluded and counted in the expanded view. A manual override is available in Settings. |
+| SL Deviations `/v1/messages` | Queried by `transport_mode=METRO&line=13`, plus `site=` and `future=true`. The results are merged, then deduplicated on `deviation_case_id` keeping the highest `version`. Relevance means line 13 messages that are line-wide or touch Aspudden–T-Centralen, plus station-level notices at Aspudden. Severity is read from the Swedish text. Lift and escalator notices are shown as info and do not affect the status. |
+| CORS for SL | **Unknown.** Test it from the deployed Pages URL (Settings → System shows the errors). If it is blocked, deploy `worker/` and set the proxy URL in Settings. |
+| Open-Meteo | Sends `Access-Control-Allow-Origin: *`. Uses `timeformat=unixtime` and `timezone=Europe/Stockholm`. Attribution (CC BY 4.0) is shown in the weather view and in Settings. |
+| Spotify | PKCE. The player endpoints are still available to development-mode apps after the February 2026 changes. |
+
+## Spotify setup
+
+1. You need **Spotify Premium** on the account that owns the developer app. Since 11 Feb / 9 Mar 2026, development-mode apps require it, each developer gets **one** development-mode client ID, and each app allows **at most 5 allowlisted users**.
+2. On developer.spotify.com, create an app with the Web API enabled. Add the redirect URI **exactly** as Settings → Spotify shows it, for example `https://USERNAME.github.io/home-dashboard/`. For local development, add `http://127.0.0.1:5173/home-dashboard/`. Spotify does not accept `localhost`.
+3. Add your Spotify account under *User Management*.
+4. Put the Client ID in the `SPOTIFY_CLIENT_ID` repository variable, or type it into Settings on the frame. It is a public identifier, not a secret.
+5. On the frame, go to Settings → Spotify → *Anslut Spotify*. You log in once and the app refreshes tokens on its own after that.
+
+The requested scopes are `user-read-playback-state`, `user-read-currently-playing` and `user-modify-playback-state`, and nothing else. The app is a remote control for an existing Connect device and never transfers playback to the frame.
+
+**Token storage risk.** The refresh token is stored in `localStorage` so the kiosk survives reloads unattended. Anyone with ADB or physical access to the WebView's storage can read it and control playback on your account with those three scopes. It cannot read your email, your library or your payment details. Tokens never appear in URLs, logs or the service-worker cache, and OAuth parameters are stripped from the URL after the callback. If that risk is unacceptable, the alternative is a small backend, for example a Worker with KV, that holds the refresh token and returns only short-lived access tokens to an origin-locked page. That isn't built, because it adds hosting and secrets for limited gain on a home device.
+
+## Deploy to GitHub Pages
+
+1. Create the repository (for example `home-dashboard`) and push.
+2. Go to Settings → Pages → Source and choose **GitHub Actions**.
+3. Optionally set the repository variables `SPOTIFY_CLIENT_ID` and `PROXY_ORIGIN`.
+4. The workflow `.github/workflows/deploy.yml` runs lint, typecheck, unit tests, build, Playwright tests against the subpath, and then deploys. `VITE_BASE` is set from the repository name.
+
+## Optional SL proxy (Cloudflare Worker)
+
+Use this only if SL blocks CORS. In `worker/`, set `ALLOWED_ORIGINS` in `wrangler.toml` to your Pages origin, then run `npx wrangler deploy`. The worker allows only three SL paths with validated parameters, caches at the edge, rate-limits per IP, and needs no secrets. Then set the proxy URL in Settings → Tunnelbana, and set `PROXY_ORIGIN` as a repository variable so the CSP allows it.
+
+## Configuration
+
+Settings is reached from the mode selector (tap the pill, then the gear). Preferences are stored in `localStorage` under `hemma.prefs`, using schema v1 and validated field by field. The defaults are:
+
+- Schedule: Morgon 06:00, Dag 09:30, Kväll 17:00, Natt 22:30 (Europe/Stockholm, DST-safe), with an optional sunset-based evening.
+- Night: back to idle after 60 s of inactivity. With a details view open, it waits 5 min.
+- A manual mode stays on until you choose Auto. You can also set it to expire after 30 min, after 60 min, or at the next scheduled change.
+- Transport: Aspudden, line 13, 3 departures (2 in Kväll/Natt), walking time off, 2 min margin.
+- Weather: label "Stockholm", 59.3064 N, 18.0015 E (near Aspudden T-bana), Celsius, refresh every 15 min.
+- Brightness targets: Morgon 70, Dag 60, Kväll 35, Natt 12 %. These apply only if Fully's JS interface is enabled.
+
+## Device setup
+
+See [docs/fully-kiosk.md](docs/fully-kiosk.md).
+
+## Known limitations
+
+- The SL integration hasn't been exercised against live responses yet (see the verification table). The field names follow Trafiklab's documentation. The first live run should be checked in Settings → System.
+- Deviation severity comes from Swedish keywords, because SL exposes no structured severity field. A wording SL hasn't used before falls back to "Mindre förseningar" when it is scoped to line 13.
+- "Active" means currently published. SL sometimes publishes planned works days ahead, so those can show as active.
+- The deviations API exposes no per-direction information, so a disruption on the line affects the city-bound status even if it concerns the other direction.
+- The Spotify logo is the simple-icons glyph in white, which the brand guidelines allow. Swap it for the official asset from Spotify's design guidelines if you prefer.
+- The build target is `es2018`/`chrome64` until the frame's WebView version is known.
+- Software dimming does not lower the backlight. Hardware brightness needs Fully PLUS with the JS interface enabled.
+- The 24–72 h soak test and the performance check on the RK3126C are pending until the app runs on the device.

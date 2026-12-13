@@ -1,0 +1,248 @@
+import type { Playback, SpotifyConnection } from '../types';
+import { ENDPOINTS, SPOTIFY_SCOPES } from '../config/defaults';
+import { createStore } from '../state/store';
+import { FatalError, fetchWithTimeout, HttpError, parseRetryAfter } from './http';
+
+/*
+ * Browser-only Spotify Authorization Code + PKCE. No client secret exists anywhere.
+ * Token storage: localStorage (needed for unattended kiosk use across reloads). Risk is documented in README:
+ * anyone with access to the device/WebView storage can read the refresh token, which grants playback control
+ * for this one account and these three scopes. Tokens are never put in URLs, logs or the service worker cache.
+ */
+
+const TOKEN_KEY = 'hemma.spotify.tokens';
+const PKCE_KEY = 'hemma.spotify.pkce';
+
+interface Tokens { access: string; refresh: string; expiresAt: number; scope: string }
+
+export const spotifyConn = createStore<SpotifyConnection>('unconfigured');
+export const spotifyError = createStore<string | null>(null);
+
+let clientId = '';
+let tokens: Tokens | null = null;
+let refreshing: Promise<void> | null = null;
+
+export function redirectUri(): string {
+  return location.origin + location.pathname; // exact URL registered in the Spotify dashboard
+}
+
+// ---------- PKCE primitives (exported for tests) ----------
+export function base64url(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+export function randomString(byteLen = 48): string {
+  const b = new Uint8Array(byteLen);
+  crypto.getRandomValues(b);
+  return base64url(b);
+}
+export async function challengeFor(verifier: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return base64url(new Uint8Array(digest));
+}
+
+function loadTokens(): Tokens | null {
+  try {
+    const t = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+    if (t && typeof t.access === 'string' && typeof t.refresh === 'string' && typeof t.expiresAt === 'number') return t;
+  } catch { /* ignore */ }
+  return null;
+}
+function saveTokens(t: Tokens | null) {
+  tokens = t;
+  try {
+    if (t) localStorage.setItem(TOKEN_KEY, JSON.stringify(t));
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch { /* ignore */ }
+}
+
+export function configureSpotify(id: string): void {
+  clientId = id;
+  tokens = loadTokens();
+  spotifyConn.set(!clientId ? 'unconfigured' : tokens ? 'connected' : 'disconnected');
+}
+
+export async function beginLogin(): Promise<void> {
+  if (!clientId) throw new Error('Spotify Client ID saknas');
+  const verifier = randomString(64);
+  const state = randomString(24);
+  sessionStorage.setItem(PKCE_KEY, JSON.stringify({ verifier, state, redirect: redirectUri() }));
+  const q = new URLSearchParams({
+    response_type: 'code',
+    client_id: clientId,
+    scope: SPOTIFY_SCOPES.join(' '),
+    redirect_uri: redirectUri(),
+    code_challenge_method: 'S256',
+    code_challenge: await challengeFor(verifier),
+    state,
+  });
+  location.assign(ENDPOINTS.spotifyAuth + '?' + q.toString());
+}
+
+/** Handles ?code=&state= or ?error= on load. Always strips OAuth params from the URL afterwards. */
+export async function handleCallback(): Promise<void> {
+  const url = new URL(location.href);
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  const err = url.searchParams.get('error');
+  if (!code && !err) return;
+  ['code', 'state', 'error'].forEach((k) => url.searchParams.delete(k));
+  history.replaceState(null, '', url.pathname + (url.search ? url.search : '') + url.hash);
+
+  let saved: { verifier: string; state: string; redirect: string } | null = null;
+  try { saved = JSON.parse(sessionStorage.getItem(PKCE_KEY) || 'null'); } catch { /* ignore */ }
+  sessionStorage.removeItem(PKCE_KEY);
+
+  if (err) { spotifyError.set(err === 'access_denied' ? 'Åtkomst nekades' : 'Inloggningen misslyckades'); return; }
+  if (!saved || !state || saved.state !== state) { spotifyError.set('Ogiltigt inloggningssvar (state)'); return; }
+
+  const res = await fetchWithTimeout(ENDPOINTS.spotifyToken, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: code!,
+      redirect_uri: saved.redirect,
+      client_id: clientId,
+      code_verifier: saved.verifier,
+    }).toString(),
+  });
+  if (!res.ok) { spotifyError.set('Kunde inte hämta token'); return; }
+  const j = await res.json();
+  saveTokens({ access: j.access_token, refresh: j.refresh_token, expiresAt: Date.now() + j.expires_in * 1000, scope: j.scope ?? '' });
+  spotifyError.set(null);
+  spotifyConn.set('connected');
+}
+
+async function refreshToken(): Promise<void> {
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    if (!tokens) throw new FatalError('Inte ansluten');
+    const res = await fetchWithTimeout(ENDPOINTS.spotifyToken, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: tokens.refresh, client_id: clientId }).toString(),
+    });
+    if (res.status === 400 || res.status === 401) {
+      // invalid_grant: revoked or expired refresh token → user must reconnect
+      saveTokens(null);
+      spotifyConn.set('expired');
+      throw new FatalError('Spotify-sessionen har gått ut');
+    }
+    if (!res.ok) throw new HttpError(res.status, `Token HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
+    const j = await res.json();
+    saveTokens({
+      access: j.access_token,
+      refresh: j.refresh_token || tokens.refresh, // Spotify may rotate the refresh token
+      expiresAt: Date.now() + j.expires_in * 1000,
+      scope: j.scope ?? tokens.scope,
+    });
+  })();
+  try { await refreshing; } finally { refreshing = null; }
+}
+
+async function api(path: string, init: RequestInit = {}, signal?: AbortSignal, retried = false): Promise<Response> {
+  if (!tokens) throw new FatalError('Inte ansluten');
+  if (tokens.expiresAt - Date.now() < 60_000) await refreshToken();
+  const res = await fetchWithTimeout(ENDPOINTS.spotifyApi + path, {
+    ...init,
+    headers: { Authorization: 'Bearer ' + tokens!.access, ...(init.headers || {}) },
+  }, 10_000, signal);
+  if (res.status === 401 && !retried) { await refreshToken(); return api(path, init, signal, true); }
+  if (res.status === 429) throw new HttpError(429, 'Spotify: för många anrop', parseRetryAfter(res.headers.get('Retry-After')) ?? 30_000);
+  if (res.status === 403) {
+    let msg = '';
+    try { msg = String((await res.clone().json())?.error?.message ?? ''); } catch { /* ignore */ }
+    // Account not allow-listed, app quota restriction, or Premium required: not recoverable by retrying.
+    if (/registered|quota|restricted|premium/i.test(msg) || init.method === undefined) {
+      throw new FatalError('Spotify nekade åtkomst' + (msg ? ': ' + msg : ''));
+    }
+    throw new HttpError(403, 'Spotify: åtgärden stöds inte just nu');
+  }
+  return res;
+}
+
+interface RawImage { url: string; width?: number | null }
+export function normalizePlayback(j: Record<string, unknown> | null, sampledAt: number): Playback {
+  const empty: Playback = {
+    hasDevice: false, deviceName: null, isPlaying: false, trackId: null, title: null, artists: null, album: null,
+    artSmall: null, artLarge: null, progressMs: 0, durationMs: 0, shuffle: false, repeat: 'off', disallows: {}, sampledAt,
+  };
+  if (!j) return empty;
+  const item = j.item as Record<string, unknown> | null;
+  const device = j.device as { name?: string } | undefined;
+  const images: RawImage[] =
+    ((item?.album as { images?: RawImage[] } | undefined)?.images) ??
+    ((item?.images as RawImage[] | undefined)) ??
+    ((item?.show as { images?: RawImage[] } | undefined)?.images) ?? [];
+  // Spotify returns widest first. Pick ~300px for the card and the largest for the expanded view.
+  const sorted = images.slice().sort((a, b) => (a.width ?? 0) - (b.width ?? 0));
+  const small = sorted.find((i) => (i.width ?? 0) >= 280) ?? sorted[sorted.length - 1];
+  const artists = Array.isArray(item?.artists)
+    ? (item!.artists as { name: string }[]).map((a) => a.name).join(', ')
+    : (item?.show as { name?: string } | undefined)?.name ?? null;
+  const actions = (j.actions as { disallows?: Record<string, boolean> } | undefined)?.disallows ?? {};
+  const rep = j.repeat_state;
+  return {
+    hasDevice: !!device,
+    deviceName: device?.name ?? null,
+    isPlaying: j.is_playing === true,
+    trackId: (item?.id as string) ?? null,
+    title: (item?.name as string) ?? null,
+    artists,
+    album: ((item?.album as { name?: string } | undefined)?.name) ?? null,
+    artSmall: small?.url ?? null,
+    artLarge: sorted[sorted.length - 1]?.url ?? null,
+    progressMs: typeof j.progress_ms === 'number' ? j.progress_ms : 0,
+    durationMs: typeof item?.duration_ms === 'number' ? (item.duration_ms as number) : 0,
+    shuffle: j.shuffle_state === true,
+    repeat: rep === 'track' || rep === 'context' ? rep : 'off',
+    disallows: actions,
+    sampledAt,
+  };
+}
+
+export async function fetchPlayback(signal: AbortSignal): Promise<Playback> {
+  const res = await api('/me/player?additional_types=episode', {}, signal);
+  if (res.status === 204) return normalizePlayback(null, Date.now()); // no active device
+  if (!res.ok) throw new HttpError(res.status, `Spotify HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
+  return normalizePlayback(await res.json(), Date.now());
+}
+
+export type Command = 'play' | 'pause' | 'next' | 'previous' | 'seek' | 'shuffle' | 'repeat';
+
+export async function command(cmd: Command, arg?: number | boolean | string): Promise<void> {
+  const map: Record<Command, [string, string]> = {
+    play: ['PUT', '/me/player/play'],
+    pause: ['PUT', '/me/player/pause'],
+    next: ['POST', '/me/player/next'],
+    previous: ['POST', '/me/player/previous'],
+    seek: ['PUT', `/me/player/seek?position_ms=${Math.max(0, Math.round(Number(arg) || 0))}`],
+    shuffle: ['PUT', `/me/player/shuffle?state=${arg ? 'true' : 'false'}`],
+    repeat: ['PUT', `/me/player/repeat?state=${encodeURIComponent(String(arg))}`],
+  };
+  const [method, path] = map[cmd];
+  const res = await api(path, { method });
+  if (!res.ok && res.status !== 204) {
+    if (res.status === 404) throw new HttpError(404, 'Ingen aktiv Spotify-enhet');
+    throw new HttpError(res.status, 'Spotify-kommandot misslyckades');
+  }
+}
+
+export function disconnect(): void {
+  saveTokens(null);
+  spotifyConn.set(clientId ? 'disconnected' : 'unconfigured');
+}
+
+/** Local progress between polls: advances only while playing, clamped to duration. */
+export function progressAt(p: Playback, at: number): number {
+  if (!p.isPlaying) return Math.min(p.progressMs, p.durationMs || p.progressMs);
+  const v = p.progressMs + Math.max(0, at - p.sampledAt);
+  return p.durationMs ? Math.min(v, p.durationMs) : v;
+}
+
+export function fmtMs(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}

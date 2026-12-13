@@ -1,0 +1,30 @@
+/* Gradients are applied per mode; they are never animated. */
+.app[data-mode='morning'] {
+  background: radial-gradient(ellipse at 75% 0%, #858B68 0%, #586044 38%, #29372A 100%);
+  --on-accent: #2A3324;
+}
+.app[data-mode='day'] {
+  background: radial-gradient(ellipse at 75% 10%, #626044 0%, #3B422C 45%, #202A20 100%);
+}
+.app[data-mode='evening'] {
+  background: radial-gradient(ellipse at 80% 10%, #765536 0%, #493A2B 40%, #252B20 100%);
+  --card-bg: rgba(235, 215, 185, 0.045);
+  --card-border: rgba(226, 190, 150, 0.24);
+  --on-accent: #2B241B;
+}
+.app[data-mode='night'] {
+  background: radial-gradient(ellipse at 75% 10%, #30392A 0%, #1B261D 40%, #111B15 100%);
+  --text: #D9CFB8;
+  --text-2: #A79F8A;
+  --accent: #A7835C;
+  --card-bg: rgba(235, 225, 195, 0.03);
+  --card-border: rgba(197, 187, 163, 0.18);
+  --row-hi-bg: rgba(197, 187, 163, 0.06);
+  --row-hi-border: rgba(197, 187, 163, 0.14);
+  --soft-sage: #8FA070;
+  --amber: #C99A57;
+  --terracotta: #A04A37;
+}
+.app[data-mode='night'] .night-idle {
+  --text: var(--muted-linen);
+}

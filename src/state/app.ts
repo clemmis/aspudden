@@ -1,0 +1,267 @@
+import type { Departures, Disruption, Mode, ModeChoice, Playback, Weather } from '../types';
+import { POLL, STALE } from '../config/defaults';
+import { createStore } from './store';
+import { initPrefs, prefs, updatePrefs } from './prefs';
+import { activeMode, overrideExpiry } from './modes';
+import { createPoller, emptyState, type Poller } from '../services/poller';
+import { FatalError } from '../services/http';
+import { fetchWeather, loadWeatherCache, normalizeWeather, saveWeatherCache } from '../services/weather';
+import { fetchDepartures, normalizeDepartures, resolveSite } from '../services/transport';
+import { fetchDeviations, normalizeDeviations } from '../services/deviations';
+import * as spotify from '../services/spotify';
+import { freezeTime, minute, now, startMinuteTicker } from '../utils/clock';
+import { minutesOfDay, sameLocalDay } from '../utils/time';
+import { DEMO_SITE_ID, DEMO_TIME, demoDepartures, demoDeviations, demoPlayback, demoWeather, type Scenario } from '../mock/demo';
+import { applyBrightness } from '../services/brightness';
+
+// ---------------- demo detection ----------------
+const params = new URLSearchParams(location.search);
+export const DEMO = params.get('demo') === 'true';
+const demoMode = (['morning', 'day', 'evening', 'night'] as Mode[]).find((m) => m === params.get('mode')) ?? 'day';
+export const scenarios = new Set<Scenario>((params.get('scenario') ?? 'normal').split(',') as Scenario[]);
+const BASE = import.meta.env.BASE_URL;
+
+// ---------------- UI state ----------------
+export type View = null | 'weather' | 'metro' | 'spotify' | 'settings';
+export const view = createStore<View>(null);
+export const nightAwake = createStore<boolean>(false);
+export const mode = createStore<Mode>('day');
+export const modeChoice = createStore<ModeChoice>('auto');
+export const offline = createStore<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+
+// ---------------- pollers ----------------
+export let weatherP: Poller<Weather>;
+export let departuresP: Poller<Departures>;
+export let deviationsP: Poller<Disruption[]>;
+export let playbackP: Poller<Playback | null>;
+export const siteCandidates = createStore<{ id: number; name: string; note: string }[]>([]);
+
+const fail = (msg = 'Nätverksfel') => Promise.reject(new Error(msg));
+
+function makePollers() {
+  const p = prefs.get();
+  const offlineDemo = DEMO && scenarios.has('offline');
+
+  // Weather ---------------------------------------------------
+  const cached = DEMO ? null : loadWeatherCache();
+  weatherP = createPoller<Weather>({
+    name: 'weather',
+    fetch: (signal) => {
+      const w = prefs.get().weather;
+      if (DEMO) return scenarios.has('weatherfail') || offlineDemo ? fail() : Promise.resolve(normalizeWeather(demoWeather(now()), 'C'));
+      return fetchWeather(w.lat, w.lon, w.unit, signal);
+    },
+    interval: () => prefs.get().weather.refreshMin * 60_000,
+    staleMs: STALE.weather,
+    baseBackoffMs: 30_000,
+    maxBackoffMs: 15 * 60_000,
+    initial: offlineDemo
+      ? { ...emptyState<Weather>(), data: normalizeWeather(demoWeather(now() - 90 * 60_000), 'C'), updatedAt: now() - 90 * 60_000 }
+      : cached ? { ...emptyState<Weather>(), data: cached.data, updatedAt: cached.updatedAt } : undefined,
+    onSuccess: (d) => { if (!DEMO) saveWeatherCache(d); },
+  });
+
+  // Departures ------------------------------------------------
+  departuresP = createPoller<Departures>({
+    name: 'departures',
+    fetch: async (signal) => {
+      const t = prefs.get().transport;
+      if (DEMO) {
+        if (scenarios.has('stalemetro') || offlineDemo) return fail();
+        return normalizeDepartures(demoDepartures(now(), scenarios), { line: 13, directionCode: null }, now(), { siteId: DEMO_SITE_ID, stationName: 'Aspudden' });
+      }
+      let siteId = t.siteId;
+      if (siteId === null) {
+        const r = await resolveSite(t.stationName, t.proxyBase, signal);
+        siteCandidates.set(r.candidates);
+        if (!r.site) throw new Error(r.candidates.length ? 'Flera hållplatser matchar – välj i inställningar' : 'Hållplatsen hittades inte');
+        siteId = r.site.id;
+        updatePrefs((x) => { x.transport.siteId = siteId; });
+      }
+      const raw = await fetchDepartures(siteId, t.proxyBase, signal);
+      return normalizeDepartures(raw, { line: t.line, directionCode: t.directionCode }, now(), { siteId, stationName: t.stationName });
+    },
+    interval: () => POLL.departures,
+    staleMs: STALE.departures,
+    initial: DEMO && scenarios.has('stalemetro')
+      ? {
+          ...emptyState<Departures>(),
+          data: normalizeDepartures(demoDepartures(now() - 6 * 60_000, scenarios), { line: 13, directionCode: null }, now() - 6 * 60_000, { siteId: DEMO_SITE_ID, stationName: 'Aspudden' }),
+          updatedAt: now() - 6 * 60_000,
+        }
+      : undefined,
+  });
+
+  // Deviations ------------------------------------------------
+  deviationsP = createPoller<Disruption[]>({
+    name: 'deviations',
+    fetch: (signal) => {
+      const t = prefs.get().transport;
+      if (DEMO) return offlineDemo ? fail() : Promise.resolve(normalizeDeviations(demoDeviations(now(), scenarios), 13, DEMO_SITE_ID, now()));
+      return fetchDeviations(t.line, t.siteId, t.proxyBase, signal, now());
+    },
+    interval: () => POLL.deviations,
+    staleMs: STALE.deviations,
+  });
+
+  // Spotify ---------------------------------------------------
+  playbackP = createPoller<Playback | null>({
+    name: 'spotify',
+    fetch: async (signal) => {
+      if (DEMO) {
+        if (offlineDemo) return fail();
+        const pb = demoPlayback(now(), scenarios, BASE, mode.get());
+        return pb ?? spotify.normalizePlayback(null, now());
+      }
+      if (spotify.spotifyConn.get() !== 'connected') throw new FatalError('Inte ansluten');
+      return spotify.fetchPlayback(signal);
+    },
+    interval: (d) => (d?.isPlaying ? POLL.spotifyPlaying : d?.hasDevice ? POLL.spotifyPaused : POLL.spotifyIdle),
+    staleMs: STALE.playback,
+    baseBackoffMs: 10_000,
+  });
+  void p;
+}
+
+// ---------------- mode logic ----------------
+function sunsetMinToday(): number | null {
+  if (!prefs.get().sunsetEvening) return null;
+  const w = weatherP?.state.get().data;
+  const d = w?.days.find((x) => sameLocalDay(x.date, now()));
+  return d && d.sunset ? minutesOfDay(d.sunset) : null;
+}
+
+function recomputeMode() {
+  const p = prefs.get();
+  const a = activeMode(p, now(), sunsetMinToday());
+  if (a.expired) {
+    updatePrefs((x) => { x.mode = 'auto'; x.overrideUntil = null; });
+    return; // prefs subscription re-runs this
+  }
+  modeChoice.set(a.choice);
+  const prev = mode.get();
+  mode.set(a.mode);
+  if (a.mode !== 'night') nightAwake.set(false);
+  if (prev !== a.mode) onActivityChanged();
+}
+
+export function chooseMode(c: ModeChoice): void {
+  updatePrefs((x) => {
+    x.mode = c;
+    x.overrideUntil = c === 'auto' ? null : overrideExpiry(x.overrideDuration, x, now(), sunsetMinToday());
+  });
+  if (c === 'night') nightAwake.set(true); // you chose it while touching the screen; idle after timeout
+}
+
+// ---------------- night idle / polling suspension ----------------
+let lastInteraction = Date.now();
+export function touch(): void { lastInteraction = Date.now(); }
+
+function onActivityChanged() {
+  const idle = mode.get() === 'night' && !nightAwake.get();
+  for (const p of [departuresP, deviationsP, playbackP]) {
+    if (!p) continue;
+    if (idle) p.pause(); else p.resume();
+  }
+  const pr = prefs.get();
+  applyBrightness(mode.get(), idle, pr.fullyBrightness ? pr.brightness : null);
+}
+
+export function wakeNight(): void {
+  touch();
+  if (mode.get() === 'night' && !nightAwake.get()) nightAwake.set(true);
+}
+
+function idleCheck() {
+  if (mode.get() !== 'night' || !nightAwake.get()) return;
+  if (DEMO && scenarios.has('nightexpanded')) return;
+  const base = prefs.get().nightTimeoutSec * 1000;
+  // Keep a details view open longer (reading), but never forever.
+  const limit = view.get() ? Math.max(base, 5 * 60_000) : base;
+  if (Date.now() - lastInteraction > limit) {
+    nightAwake.set(false);
+    view.set(null);
+  }
+}
+
+// ---------------- boot ----------------
+export async function boot(): Promise<void> {
+  initPrefs({ persist: !DEMO });
+  if (DEMO) {
+    freezeTime(params.get('t') ? Number(params.get('t')) : DEMO_TIME[demoMode]);
+    // Frozen demo times fall inside each mode's default schedule, so Auto resolves to the requested mode.
+    // &manual=true shows the selector in manual state instead.
+    if (params.get('manual') === 'true' || params.get('t')) prefs.set({ ...prefs.get(), mode: demoMode });
+    if (scenarios.has('walk')) updatePrefs((x) => { x.transport.walkMin = 6; });
+    // test hook: short night timeout (bypasses the 15 s minimum on purpose; demo only)
+    if (params.get('idle')) prefs.set({ ...prefs.get(), nightTimeoutSec: Number(params.get('idle')) });
+  }
+
+  // Spotify setup and OAuth callback (before pollers start)
+  if (DEMO) {
+    spotify.spotifyConn.set(scenarios.has('disconnected') ? 'disconnected' : 'connected');
+  } else {
+    spotify.configureSpotify(prefs.get().spotify.clientId);
+    try { await spotify.handleCallback(); } catch { spotify.spotifyError.set('Inloggningen misslyckades'); }
+  }
+
+  makePollers();
+  startMinuteTicker();
+  recomputeMode();
+  if (DEMO && (scenarios.has('nightexpanded'))) nightAwake.set(true);
+
+  minute.subscribe(recomputeMode);
+  prefs.subscribe(() => recomputeMode());
+  nightAwake.subscribe(onActivityChanged);
+  spotify.spotifyConn.subscribe((c) => { if (c === 'connected') playbackP.refresh(); });
+
+  weatherP.start();
+  departuresP.start();
+  deviationsP.start();
+  if (!(DEMO && scenarios.has('disconnected'))) playbackP.start();
+  onActivityChanged();
+
+  // Recalculate sunset-based schedule when new weather arrives
+  weatherP.state.subscribe(() => { if (prefs.get().sunsetEvening) recomputeMode(); });
+
+  // Interaction tracking for night idle
+  const onUser = () => touch();
+  document.addEventListener('pointerdown', onUser, { passive: true });
+  document.addEventListener('keydown', onUser);
+  setInterval(idleCheck, DEMO && params.get('idle') ? 500 : 5000);
+
+  window.addEventListener('online', () => offline.set(false));
+  window.addEventListener('offline', () => offline.set(true));
+  if (DEMO && scenarios.has('offline')) offline.set(true);
+}
+
+/** Send a Spotify command and refresh shortly after (Spotify needs a moment to apply it). */
+export async function spotifyCommand(cmd: spotify.Command, arg?: number | boolean | string): Promise<void> {
+  if (DEMO) {
+    const d = playbackP.state.get().data;
+    if (!d) return;
+    const t = now();
+    const next: Playback = { ...d, progressMs: spotify.progressAt(d, t), sampledAt: t };
+    if (cmd === 'play') next.isPlaying = true;
+    if (cmd === 'pause') next.isPlaying = false;
+    if (cmd === 'seek') next.progressMs = Number(arg);
+    if (cmd === 'shuffle') next.shuffle = !!arg;
+    if (cmd === 'repeat') next.repeat = arg as Playback['repeat'];
+    if (cmd === 'next' || cmd === 'previous') next.progressMs = 0;
+    playbackP.state.set({ ...playbackP.state.get(), data: next });
+    return;
+  }
+  // Optimistic local update for play/pause so the button responds instantly on a slow device.
+  const st = playbackP.state.get();
+  if (st.data && (cmd === 'play' || cmd === 'pause')) {
+    const t = now();
+    playbackP.state.set({ ...st, data: { ...st.data, isPlaying: cmd === 'play', progressMs: spotify.progressAt(st.data, t), sampledAt: t } });
+  }
+  try {
+    await spotify.command(cmd, arg);
+    spotify.spotifyError.set(null);
+  } catch (e) {
+    spotify.spotifyError.set(e instanceof Error ? e.message : 'Fel');
+  }
+  setTimeout(() => playbackP.refresh(), 600);
+}

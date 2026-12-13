@@ -1,0 +1,125 @@
+import type { Disruption, Severity, TrafficStatus } from '../types';
+import { ENDPOINTS, ROUTE_SEGMENT, STALE } from '../config/defaults';
+import { parseLocalIso } from '../utils/time';
+import { getJson } from './http';
+import { norm, slUrl } from './transport';
+
+interface RawVariant { header?: string; details?: string; language?: string; scope_alias?: string }
+interface RawDeviation {
+  deviation_case_id?: number | string;
+  version?: number;
+  publish?: { from?: string; upto?: string };
+  priority?: { importance_level?: number; influence_level?: number; urgency_level?: number };
+  message_variants?: RawVariant[];
+  scope?: {
+    stop_areas?: { id?: number; name?: string }[];
+    lines?: { id?: number; designation?: string; transport_mode?: string }[];
+  };
+}
+
+const segment = new Set(ROUTE_SEGMENT.map(norm));
+
+const RE_FACILITY = /\b(hiss|hissen|hissar|rulltrappa|rulltrappan|rulltrappor|entré|entrén|uppgång|uppgången|ingång|toalett)/;
+const RE_SUSPENDED = /(inställd|ingen trafik|trafiken är avstängd|avstängd|trafikstopp|stopp i trafiken)/;
+const RE_MAJOR = /(begränsad|stora förseningar|större förseningar|kraftiga förseningar|ersättningsbuss|stannar inte|passerar utan uppehåll|glesare trafik|färre avgångar|kortare tåg)/;
+
+export function classify(text: string): { severity: Severity; affectsTraffic: boolean } {
+  const t = text.toLocaleLowerCase('sv-SE');
+  if (RE_FACILITY.test(t) && !RE_SUSPENDED.test(t) && !RE_MAJOR.test(t)) return { severity: 'info', affectsTraffic: false };
+  if (RE_SUSPENDED.test(t)) return { severity: 'suspended', affectsTraffic: true };
+  if (RE_MAJOR.test(t)) return { severity: 'major', affectsTraffic: true };
+  return { severity: 'minor', affectsTraffic: true };
+}
+
+/**
+ * Relevance for Aspudden → T-Centralen on line 13:
+ *  - scoped to line 13 and either line-wide or touching a station on the Aspudden–T-Centralen segment, or
+ *  - scoped to the Aspudden site itself (station-level notices such as lifts).
+ */
+export function isRelevant(d: RawDeviation, line: number, siteId: number | null): boolean {
+  const lines = d.scope?.lines ?? [];
+  const areas = d.scope?.stop_areas ?? [];
+  const onLine = lines.some((l) => (l?.id === line || l?.designation === String(line)) && (!l.transport_mode || l.transport_mode === 'METRO'));
+  const onSegment = areas.some((a) => segment.has(norm(a?.name)) || (siteId !== null && a?.id === siteId));
+  const atHome = areas.some((a) => norm(a?.name) === norm(ROUTE_SEGMENT[0]) || (siteId !== null && a?.id === siteId));
+  if (onLine) return areas.length === 0 || onSegment;
+  if (lines.length === 0) return atHome;
+  return false;
+}
+
+export function normalizeDeviations(lists: unknown[], line: number, siteId: number | null, now: number): Disruption[] {
+  // Deduplicate on deviation_case_id, keeping the highest version.
+  const byId = new Map<string, RawDeviation>();
+  for (const raw of lists) {
+    if (!Array.isArray(raw)) continue;
+    for (const d of raw as RawDeviation[]) {
+      if (!d || d.deviation_case_id === undefined) continue;
+      if (!isRelevant(d, line, siteId)) continue;
+      const id = String(d.deviation_case_id);
+      const prev = byId.get(id);
+      if (!prev || (d.version ?? 0) > (prev.version ?? 0)) byId.set(id, d);
+    }
+  }
+  const out: Disruption[] = [];
+  byId.forEach((d, id) => {
+    const variants = d.message_variants ?? [];
+    const v = variants.find((x) => x?.language === 'sv') ?? variants[0];
+    if (!v) return;
+    const header = String(v.header ?? '').trim();
+    const details = String(v.details ?? '').trim();
+    const from = parseLocalIso(d.publish?.from);
+    const until = parseLocalIso(d.publish?.upto);
+    const { severity, affectsTraffic } = classify(header + ' ' + details);
+    out.push({
+      id, header, details, severity, affectsTraffic,
+      active: (from === null || from <= now) && (until === null || now <= until),
+      from, until,
+    });
+  });
+  const rank: Record<Severity, number> = { suspended: 3, major: 2, minor: 1, info: 0 };
+  return out.sort((a, b) => Number(b.active) - Number(a.active) || rank[b.severity] - rank[a.severity]);
+}
+
+let cycle = 0;
+let cachedSite: unknown = [];
+let cachedFuture: unknown = [];
+
+/**
+ * One poll = line 13 metro query every minute; station query and planned (future) query every 5th cycle.
+ * Filters are combined client-side and deduplicated; we never assume one combined query returns everything.
+ */
+export async function fetchDeviations(line: number, siteId: number | null, proxyBase: string, signal: AbortSignal, now: number): Promise<Disruption[]> {
+  const base = ENDPOINTS.deviations;
+  const lineQ = getJson(slUrl(`${base}?transport_mode=METRO&line=${line}`, proxyBase), signal);
+  const full = cycle % 5 === 0;
+  cycle++;
+  const [byLine, bySite, future] = await Promise.all([
+    lineQ,
+    full && siteId !== null ? getJson(slUrl(`${base}?site=${siteId}`, proxyBase), signal) : Promise.resolve(cachedSite),
+    full ? getJson(slUrl(`${base}?future=true&transport_mode=METRO&line=${line}`, proxyBase), signal) : Promise.resolve(cachedFuture),
+  ]);
+  if (!Array.isArray(byLine)) throw new Error('Ogiltigt störningssvar');
+  cachedSite = bySite;
+  cachedFuture = future;
+  return normalizeDeviations([byLine, bySite, future], line, siteId, now);
+}
+
+/**
+ * Traffic status. "normal" only after a successful AND fresh check with no relevant active traffic disruption.
+ */
+export function trafficStatus(list: Disruption[] | null, updatedAt: number | null, now: number, staleMs = STALE.deviations): TrafficStatus {
+  if (!list || updatedAt === null || now - updatedAt > staleMs) return 'unknown';
+  const active = list.filter((d) => d.active && d.affectsTraffic);
+  if (active.some((d) => d.severity === 'suspended')) return 'suspended';
+  if (active.some((d) => d.severity === 'major')) return 'major';
+  if (active.length) return 'minor';
+  return 'normal';
+}
+
+export const STATUS_TEXT: Record<TrafficStatus, string> = {
+  normal: 'Normal trafik',
+  minor: 'Mindre förseningar',
+  major: 'Begränsad trafik',
+  suspended: 'Trafiken inställd',
+  unknown: 'Trafikstatus ej tillgänglig',
+};

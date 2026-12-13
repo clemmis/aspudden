@@ -1,0 +1,132 @@
+import { test, expect } from '@playwright/test';
+import { stubApis, SITE_ID } from './fixtures';
+
+test.describe('demo behaviour', () => {
+  test('manual mode switching without reload, then back to Auto', async ({ page }) => {
+    await page.goto('?demo=true&mode=day');
+    await page.evaluate(() => { (window as unknown as { marker: number }).marker = 1; });
+    await page.getByRole('button', { name: /Visningsläge/ }).click();
+    await page.getByRole('radio', { name: 'Kväll' }).click();
+    await expect(page.locator('.app')).toHaveAttribute('data-mode', 'evening');
+    await expect(page.getByRole('button', { name: /Visningsläge: Kväll/ })).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { marker: number }).marker)).toBe(1); // no reload
+    await page.getByRole('button', { name: /Visningsläge/ }).click();
+    await page.getByRole('radio', { name: 'Auto' }).click();
+    await expect(page.locator('.app')).toHaveAttribute('data-mode', 'day');
+  });
+
+  test('night: tap wakes the dashboard, inactivity returns to idle', async ({ page }) => {
+    await page.goto('?demo=true&mode=night&idle=2');
+    await expect(page.locator('.night-idle')).toBeVisible();
+    await page.locator('.night-clock').click();
+    await expect(page.locator('.dash')).toBeVisible();
+    await expect(page.locator('.area-metro')).toContainText('Ropsten');
+    await expect(page.locator('.night-idle')).toBeVisible({ timeout: 8000 });
+  });
+
+  test('expanded views open and close', async ({ page }) => {
+    await page.goto('?demo=true&mode=day');
+    await page.getByRole('button', { name: /^Väder/ }).click();
+    await expect(page.getByRole('dialog', { name: /Väder/ })).toContainText('Open-Meteo');
+    await page.getByRole('button', { name: /Tillbaka/ }).click();
+    await page.getByRole('button', { name: /Tunnelbana, visa/ }).click();
+    await expect(page.getByRole('dialog')).toContainText('Pågående störningar');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /Spotify, visa/ }).click();
+    await expect(page.getByRole('dialog', { name: 'Spotify' })).toContainText('Holocene');
+    await page.getByRole('button', { name: 'Pausa' }).click();
+    await expect(page.getByRole('button', { name: 'Spela' })).toBeVisible();
+  });
+
+  test('disruption: banner shown and never together with Normal trafik', async ({ page }) => {
+    await page.goto('?demo=true&mode=day&scenario=major');
+    await expect(page.locator('.alert')).toContainText('Begränsad trafik');
+    await expect(page.getByText('Normal trafik')).toHaveCount(0);
+  });
+
+  test('no Nästa/Därefter labels and line 13 is terracotta', async ({ page }) => {
+    await page.goto('?demo=true&mode=morning');
+    await expect(page.locator('body')).not.toContainText('Nästa');
+    await expect(page.locator('body')).not.toContainText('Därefter');
+    const bg = await page.locator('.line-badge').first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(bg).toBe('rgb(185, 81, 60)');
+    await expect(page.locator('.dep')).toHaveCount(3);
+    await expect(page.locator('.area-metro')).not.toContainText('Norsborg');
+    await expect(page.locator('.area-metro')).not.toContainText('Liljeholmen');
+  });
+
+  test('fits smaller CSS viewports without scrolling', async ({ page }) => {
+    for (const [w, h] of [[1024, 600], [962, 601], [1280, 752]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.goto('?demo=true&mode=day&scenario=major');
+      const s = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
+      expect(s[0]).toBeLessThanOrEqual(w);
+      expect(s[1]).toBeLessThanOrEqual(h);
+      const clipped = await page.evaluate(() => [...document.querySelectorAll('.card')].some((c) => c.scrollHeight > c.clientHeight + 2));
+      expect(clipped).toBe(false);
+    }
+  });
+
+  test('fonts and assets load from the repository subpath', async ({ page }) => {
+    const bad: string[] = [];
+    page.on('response', (r) => { if (r.status() >= 400) bad.push(r.url()); });
+    await page.goto('?demo=true&mode=day');
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.fonts.check('300 100px Jost'))).toBe(true);
+    expect(await page.evaluate(() => [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family))).toEqual(expect.arrayContaining(['Jost', 'DM Sans']));
+    expect(bad).toEqual([]);
+  });
+});
+
+test.describe('production path with stubbed providers', () => {
+  test('resolves the site id, shows city-bound departures and normal status', async ({ page }) => {
+    await stubApis(page);
+    // pin Dag so the departure count does not depend on the wall clock
+    await page.addInitScript(() => { if (!localStorage.getItem('hemma.prefs')) localStorage.setItem('hemma.prefs', JSON.stringify({ v: 1, mode: 'day' })); });
+    await page.goto('');
+    await expect(page.locator('.area-metro .dep')).toHaveCount(3);
+    await expect(page.locator('.area-metro')).not.toContainText('Norsborg');
+    await expect(page.locator('.status')).toContainText('Normal trafik');
+    await expect(page.locator('.area-weather')).toContainText('3°');
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('hemma.prefs') || '{}'));
+    expect(stored.transport.siteId).toBe(SITE_ID);
+  });
+
+  test('settings persist across reloads', async ({ page }) => {
+    await stubApis(page);
+    await page.goto('');
+    await page.getByRole('button', { name: /Visningsläge/ }).click();
+    await page.getByRole('radio', { name: 'Morgon' }).click();
+    await page.reload();
+    await expect(page.locator('.app')).toHaveAttribute('data-mode', 'morning');
+    await expect(page.getByRole('button', { name: /Visningsläge: Morgon/ })).toBeVisible();
+  });
+
+  test('failed disruption check shows unknown status, not normal', async ({ page }) => {
+    await stubApis(page, { deviations: 'fail' });
+    await page.goto('');
+    await expect(page.locator('.area-metro .dep').first()).toBeVisible();
+    await expect(page.locator('.status')).toContainText('Trafikstatus ej tillgänglig');
+  });
+
+  test('all providers down: honest error states, clock still runs', async ({ page }) => {
+    await page.route('https://**', (r) => (r.request().url().startsWith('http://localhost') ? r.continue() : r.abort()));
+    await page.goto('');
+    await expect(page.locator('.area-weather')).toContainText('Väderdata ej tillgänglig');
+    await expect(page.locator('.area-metro')).toContainText('Avgångar ej tillgängliga');
+    await expect(page.locator('.status')).toContainText('Trafikstatus ej tillgänglig');
+    await expect(page.locator('.clock-time')).toHaveText(/^\d\d:\d\d$/);
+  });
+
+  test('recovers when the network comes back', async ({ page, context }) => {
+    await page.route('https://**', (r) => r.abort());
+    await page.goto('');
+    await expect(page.locator('.area-weather')).toContainText('Väderdata ej tillgänglig');
+    await page.unroute('https://**');
+    await stubApis(page);
+    await context.setOffline(true);
+    await context.setOffline(false); // fires 'online' → pollers retry immediately
+    await expect(page.locator('.area-weather')).toContainText('3°', { timeout: 10_000 });
+    await expect(page.locator('.area-metro .dep').first()).toBeVisible();
+  });
+});

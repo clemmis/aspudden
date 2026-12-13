@@ -1,0 +1,11 @@
+{
+  "name": "Hemma",
+  "short_name": "Hemma",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#202A20",
+  "theme_color": "#202A20",
+  "lang": "sv"
+}

@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { countdown, firstCatchable, learnDirection, normalizeDepartures, pickSite, slUrl } from '../../src/services/transport';
+import { classify, isRelevant, normalizeDeviations, trafficStatus } from '../../src/services/deviations';
+import { fromZoned } from '../../src/utils/time';
+
+const NOW = fromZoned(2026, 12, 13, 12, 0);
+const iso = (min: number) => {
+  const d = new Date(NOW + min * 60_000 + 3600_000); // CET = UTC+1
+  return d.toISOString().slice(0, 19);
+};
+const dep = (min: number, dest: string, dir: number, extra: Record<string, unknown> = {}) => ({
+  destination: dest, direction_code: dir, state: 'EXPECTED', scheduled: iso(min), expected: iso(min),
+  journey: { id: 100 + min, state: 'EXPECTED' }, line: { id: 13, designation: '13', transport_mode: 'METRO' }, ...extra,
+});
+const meta = { siteId: 1, stationName: 'Aspudden' };
+const norm = (deps: unknown[], directionCode: number | null = null) =>
+  normalizeDepartures({ departures: deps }, { line: 13, directionCode }, NOW, meta);
+
+describe('departure filtering', () => {
+  it('keeps only city-bound trains that serve T-Centralen, sorted', () => {
+    const r = norm([dep(12, 'Ropsten', 2), dep(3, 'Norsborg', 1), dep(4, 'Ropsten', 2), dep(8, 'Fittja', 1), dep(20, 'Gärdet', 2)]);
+    expect(r.list.map((d) => d.destination)).toEqual(['Ropsten', 'Ropsten', 'Gärdet']);
+    expect(r.list.map((d) => Math.round((d.time - NOW) / 60_000))).toEqual([4, 12, 20]);
+  });
+  it('learns the direction code from destinations instead of assuming one', () => {
+    expect(learnDirection([dep(1, 'Ropsten', 1), dep(2, 'Norsborg', 2)] as never, 13)).toBe(1);
+    const r = norm([dep(4, 'Ropsten', 1), dep(5, 'Norsborg', 2)]);
+    expect(r.list).toHaveLength(1);
+  });
+  it('excludes short-turning trains that do not reach T-Centralen and counts them', () => {
+    const r = norm([dep(4, 'Ropsten', 2), dep(6, 'Liljeholmen', 2), dep(7, 'Slussen', 2)]);
+    expect(r.list).toHaveLength(1);
+    expect(r.shortTurns).toBe(2);
+  });
+  it('excludes other lines and modes', () => {
+    const r = norm([dep(4, 'Ropsten', 2), dep(5, 'Ropsten', 2, { line: { id: 14, designation: '14', transport_mode: 'METRO' } }),
+      dep(6, 'Ropsten', 2, { line: { id: 13, designation: '13', transport_mode: 'BUS' } })]);
+    expect(r.list).toHaveLength(1);
+  });
+  it('removes departed trains, flags cancelled and skipped', () => {
+    const r = norm([dep(-3, 'Ropsten', 2), dep(2, 'Ropsten', 2, { state: 'DEPARTED' }), dep(5, 'Ropsten', 2, { state: 'CANCELLED' }),
+      dep(9, 'Ropsten', 2, { state: 'NOTCALLED' }), dep(11, 'Ropsten', 2, { journey: { id: 1, state: 'CANCELLED' } })]);
+    expect(r.list.map((d) => d.kind)).toEqual(['cancelled', 'skipped', 'cancelled']);
+  });
+  it('falls back to scheduled time and marks it as not real-time', () => {
+    const r = norm([dep(10, 'Ropsten', 2, { expected: undefined, state: 'NOTEXPECTED' })]);
+    expect(r.list[0].realtime).toBe(false);
+    expect(r.list[0].time).toBe(NOW + 10 * 60_000);
+  });
+  it('uses expected over scheduled when delayed', () => {
+    const r = norm([dep(10, 'Ropsten', 2, { scheduled: iso(8) })]);
+    expect(r.list[0].time - r.list[0].scheduled).toBe(2 * 60_000);
+  });
+  it('rejects malformed responses instead of inventing data', () => {
+    expect(() => normalizeDepartures({ nope: 1 }, { line: 13, directionCode: null }, NOW, meta)).toThrow();
+    expect(norm([{ destination: 'Ropsten' }]).list).toHaveLength(0);
+  });
+  it('an empty but valid response is an empty list, not an error', () => {
+    expect(norm([]).list).toEqual([]);
+  });
+});
+
+describe('countdown and walking time', () => {
+  it('shows Nu under one minute and floors minutes', () => {
+    expect(countdown(NOW + 30_000, NOW).text).toBe('Nu');
+    expect(countdown(NOW + 4 * 60_000 + 59_000, NOW).text).toBe('4 min');
+  });
+  it('first catchable train respects walk + margin and skips cancelled', () => {
+    const list = norm([dep(4, 'Ropsten', 2), dep(9, 'Ropsten', 2, { state: 'CANCELLED' }), dep(12, 'Ropsten', 2)]).list;
+    expect(firstCatchable(list, NOW, 6, 2)).toBe(2);
+    expect(firstCatchable(list, NOW, null, 2)).toBe(-1);
+  });
+});
+
+describe('station discovery', () => {
+  it('picks a single exact match, refuses to guess on ambiguity', () => {
+    expect(pickSite([{ id: 42, name: 'Aspudden' }, { id: 43, name: 'Aspuddens skola' }], 'aspudden').site?.id).toBe(42);
+    const amb = pickSite([{ id: 1, name: 'Aspudden' }, { id: 2, name: 'Aspudden' }], 'Aspudden');
+    expect(amb.site).toBeNull();
+    expect(amb.candidates).toHaveLength(2);
+    expect(pickSite([], 'Aspudden').site).toBeNull();
+  });
+  it('rewrites SL URLs only when a proxy is configured', () => {
+    expect(slUrl('https://transport.integration.sl.se/v1/sites/1/departures', '')).toContain('transport.integration.sl.se');
+    expect(slUrl('https://deviations.integration.sl.se/v1/messages?line=13', 'https://p.example.dev/')).toBe('https://p.example.dev/sl/deviations/messages?line=13');
+  });
+});
+
+// ---------------- deviations ----------------
+const msg = (id: number, header: string, scope: Record<string, unknown>, version = 1, fromMin = -10, toMin = 120) => ({
+  deviation_case_id: id, version,
+  publish: { from: iso(fromMin), upto: iso(toMin) },
+  message_variants: [{ header, details: '', language: 'sv' }],
+  scope,
+});
+const L13 = [{ id: 13, designation: '13', transport_mode: 'METRO' }];
+
+describe('disruption relevance', () => {
+  it('line 13 line-wide and on-segment messages are relevant; elsewhere on the line is not', () => {
+    expect(isRelevant(msg(1, 'x', { lines: L13 }) as never, 13, null)).toBe(true);
+    expect(isRelevant(msg(1, 'x', { lines: L13, stop_areas: [{ name: 'Slussen' }] }) as never, 13, null)).toBe(true);
+    expect(isRelevant(msg(1, 'x', { lines: L13, stop_areas: [{ name: 'Gärdet' }] }) as never, 13, null)).toBe(false);
+    expect(isRelevant(msg(1, 'x', { lines: [{ id: 17, designation: '17', transport_mode: 'METRO' }], stop_areas: [{ name: 'Slussen' }] }) as never, 13, null)).toBe(false);
+    expect(isRelevant(msg(1, 'Hissen', { stop_areas: [{ name: 'Aspudden' }] }) as never, 13, null)).toBe(true);
+  });
+  it('deduplicates by case id keeping the newest version', () => {
+    const out = normalizeDeviations([[msg(5, 'Gammal', { lines: L13 }, 1)], [msg(5, 'Ny text', { lines: L13 }, 3)]], 13, null, NOW);
+    expect(out).toHaveLength(1);
+    expect(out[0].header).toBe('Ny text');
+  });
+  it('separates active from planned', () => {
+    const out = normalizeDeviations([[msg(1, 'Nu', { lines: L13 }), msg(2, 'Sen', { lines: L13 }, 1, 600, 900)]], 13, null, NOW);
+    expect(out.find((d) => d.id === '1')!.active).toBe(true);
+    expect(out.find((d) => d.id === '2')!.active).toBe(false);
+  });
+  it('classifies severity and facility notices', () => {
+    expect(classify('Trafiken är inställd mellan Liljeholmen och Slussen').severity).toBe('suspended');
+    expect(classify('Begränsad trafik på röda linjen').severity).toBe('major');
+    expect(classify('Förseningar på grund av signalfel').severity).toBe('minor');
+    expect(classify('Hissen ur funktion')).toEqual({ severity: 'info', affectsTraffic: false });
+  });
+});
+
+describe('traffic status', () => {
+  const minor = normalizeDeviations([[msg(1, 'Förseningar', { lines: L13 })]], 13, null, NOW);
+  it('is unknown without a successful fresh check', () => {
+    expect(trafficStatus(null, null, NOW)).toBe('unknown');
+    expect(trafficStatus([], NOW - 4 * 60_000, NOW)).toBe('unknown');
+  });
+  it('is normal only when fresh and clear', () => {
+    expect(trafficStatus([], NOW - 30_000, NOW)).toBe('normal');
+  });
+  it('never normal with an active relevant disruption; facility notices do not count', () => {
+    expect(trafficStatus(minor, NOW, NOW)).toBe('minor');
+    const lift = normalizeDeviations([[msg(2, 'Hissen ur funktion', { stop_areas: [{ name: 'Aspudden' }] })]], 13, null, NOW);
+    expect(trafficStatus(lift, NOW, NOW)).toBe('normal');
+  });
+});
