@@ -8,18 +8,20 @@ async function get(url) {
   console.log(`\nGET ${url}\n  status ${r.status}, ${body.length} bytes, ${Date.now() - t} ms, ACAO=${r.headers.get('access-control-allow-origin')}`);
   try { return JSON.parse(body); } catch { console.log('  ' + body.slice(0, 200)); return null; }
 }
-for (const q of ['', '?expand=true']) {
+for (const q of ['']) {
   const sites = await get('https://transport.integration.sl.se/v1/sites' + q);
   if (Array.isArray(sites)) {
     console.log('  entries', sites.length, 'keys', Object.keys(sites[0] || {}).join(','));
-    console.log('  Aspudden matches:', JSON.stringify(sites.filter((s) => /aspudden/i.test(String(s.name)))).slice(0, 2000));
+    console.log('  matches:', JSON.stringify(sites.filter((s) => /aspudden|blackeberg/i.test(String(s.name)))).slice(0, 2000));
   }
 }
-const sites = await get('https://transport.integration.sl.se/v1/sites');
-for (const s of (sites || []).filter((x) => String(x.name).toLowerCase() === 'aspudden')) {
-  for (const q of ['?transport=METRO&forecast=60', '']) {
+const sites = await get('https://transport.integration.sl.se/v1/sites?expand=false');
+const WANT = (process.env.STATIONS || 'Aspudden').split(',').map((x) => x.trim().toLowerCase());
+for (const s of (sites || []).filter((x) => WANT.includes(String(x.name).toLowerCase()))) {
+  console.log('\n== site', JSON.stringify(s));
+  for (const q of ['?transport=METRO&forecast=60']) {
     const d = await get(`https://transport.integration.sl.se/v1/sites/${s.id}/departures${q}`);
-    for (const x of (d?.departures || []).slice(0, 12)) {
+    for (const x of (d?.departures || []).slice(0, 30)) {
       console.log('  ', [x.line?.designation, x.line?.transport_mode, 'dir=' + x.direction_code, x.destination, x.state, x.scheduled, x.expected].join(' | '));
     }
   }

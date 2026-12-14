@@ -1,5 +1,10 @@
 name: SL API probe
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      stations:
+        description: Comma-separated SL site names
+        default: Aspudden
 permissions:
   contents: read
 jobs:
@@ -11,3 +16,5 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/api-probe.mjs
+        env:
+          STATIONS: ${{ inputs.stations }}
