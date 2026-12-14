@@ -2,12 +2,12 @@ import type { Playback } from '../types';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { useStore } from '../state/store';
-import { prefs } from '../state/prefs';
-import { categoryLists, loadCategory, musicCategory, pendingVolume, setVolume, shownVolume, settingsFocus, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { MAX_FAVORITES, prefs } from '../state/prefs';
+import { categoryLists, favoriteTiles, LIKED_TILE, loadCategory, musicCategory, toggleFavorite, pendingVolume, setVolume, shownVolume, settingsFocus, playbackP, playlists, quickBusy, quickPlay, spotifyCommand, view } from '../state/app';
 import { minute, now } from '../utils/clock';
 import { formatTime, sameLocalDay, weekdayShort, zoned } from '../utils/time';
 import { fmtTemp, weatherIcon, weatherText } from '../services/weather';
-import { fmtMs, progressAt, spotifyConn, spotifyError } from '../services/spotify';
+import { fmtMs, progressAt, spotifyConn, spotifyError, type PlaylistTile } from '../services/spotify';
 import { weatherP } from '../state/app';
 import { DepartureList, StatusLabel, useMetro } from './Metro';
 import { Controls, Progress, SpotifyQuiet, volIcon } from './Spotify';
@@ -245,27 +245,52 @@ function MusicBrowser() {
   const mine = useStore(playlists);
   const fav = useStore(prefs).spotify.favorites;
   const busy = useStore(quickBusy);
+  const [full, setFull] = useState(false);
+  useEffect(() => { if (cat === 'favorites' && !fav.length) musicCategory.set('mine'); }, []);
   useEffect(() => { void loadCategory(cat); }, [cat]);
-  const st = cat === 'mine'
-    ? { list: mine.list ? [...quickTiles(mine, fav), ...mine.list].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i) : null, error: mine.error, loading: false }
-    : lists[cat] ?? { list: null, error: null, loading: true };
+  const st = cat === 'favorites'
+    ? { list: favoriteTiles(mine, fav), error: null, loading: false }
+    : cat === 'mine'
+      ? { list: mine.list ? [LIKED_TILE, ...mine.list] : null, error: mine.error, loading: false }
+      : lists[cat] ?? { list: null, error: null, loading: true };
+  const star = (t: PlaylistTile) => (e: Event) => {
+    e.stopPropagation();
+    setFull(!toggleFavorite(t));
+  };
   return (
     <div class="mb">
       <div class="mb-cats" role="tablist" aria-label="Kategorier">
         {MUSIC_CATEGORIES.map((c) => (
-          <button key={c.key} role="tab" aria-selected={c.key === cat} class={'mb-cat' + (c.key === cat ? ' on' : '')} onClick={() => musicCategory.set(c.key)}>
-            <Icon node={CAT_ICON[c.key]} />{c.label}
+          <button key={c.key} role="tab" aria-selected={c.key === cat} class={'mb-cat' + (c.key === cat ? ' on' : '')} onClick={() => { setFull(false); musicCategory.set(c.key); }}>
+            <Icon node={CAT_ICON[c.key]} />{c.label}{c.key === 'favorites' && fav.length ? ` (${fav.length})` : ''}
           </button>
         ))}
       </div>
+      {full && <div class="note mb-full">Favoriter rymmer {MAX_FAVORITES} spellistor. Ta bort en först.</div>}
       <div class="mb-grid">
-        {st.list?.map((t) => (
-          <button key={t.id} class={'mb-tile' + (busy === t.id ? ' busy' : '')} disabled={!!busy} aria-label={`Spela ${t.name}`} onClick={() => quickPlay(t)}>
-            <span class="mb-cover">{t.image && <img src={t.image} alt="" width={160} height={160} loading="lazy" decoding="async" />}</span>
-            <span class="mb-name">{t.name}</span>
-          </button>
-        ))}
-        {!st.list?.length && <div class="note">{st.error ?? (st.loading ? 'Hämtar spellistor …' : 'Inga spellistor hittades.')}</div>}
+        {st.list?.map((t) => {
+          const liked = t.id === LIKED_TILE.id;
+          const on = fav.some((f) => f.id === t.id);
+          return (
+            <div key={t.id} class="mb-item">
+              <button class={'mb-tile' + (busy === t.id ? ' busy' : '')} disabled={!!busy} aria-label={`Spela ${t.name}`} onClick={() => quickPlay(t)}>
+                <span class={'mb-cover' + (liked ? ' liked' : '')}>
+                  {t.image && <img src={t.image} alt="" width={160} height={160} loading="lazy" decoding="async" />}
+                  {liked && <Icon node={I.heart} />}
+                </span>
+                <span class="mb-name">{t.name}</span>
+              </button>
+              {!liked && (
+                <button class={'mb-star' + (on ? ' on' : '')} aria-pressed={on} aria-label={on ? `Ta bort ${t.name} från favoriter` : `Lägg till ${t.name} i favoriter`} onClick={star(t)}>
+                  <Icon node={I.star} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+        {!st.list?.length && (
+          <div class="note">{cat === 'favorites' ? 'Inga favoriter ännu. Tryck på stjärnan på en spellista för att lägga till den här.' : st.error ?? (st.loading ? 'Hämtar spellistor …' : 'Inga spellistor hittades.')}</div>
+        )}
       </div>
     </div>
   );

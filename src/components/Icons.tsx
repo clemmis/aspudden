@@ -3,7 +3,7 @@ import {
   Clock as LClock, Sunrise, Sun, Sunset, Moon, Settings as LSettings, Shuffle, Repeat, Repeat1, ChevronLeft,
   TriangleAlert, CircleCheck, CircleAlert, CircleSlash, Wind, Droplets, Cloud, CloudSun, CloudMoon, CloudRain,
   CloudSnow, CloudFog, CloudLightning, CloudDrizzle, CloudHail, Footprints, Speaker, WifiOff, Thermometer,
-  Heart, Coffee, UtensilsCrossed, Sparkles, Crown, HeartCrack, Disc3, Leaf, Guitar, Tractor, Volume1, Volume2, VolumeX, Minus, Plus,
+  Heart, Star, Coffee, UtensilsCrossed, Sparkles, Crown, HeartCrack, Disc3, Leaf, Guitar, Tractor, Volume1, Volume2, VolumeX, Minus, Plus,
 } from 'lucide';
 import type { CategoryKey } from '../config/defaults';
 import type { WeatherIconKind } from '../services/weather';
@@ -29,11 +29,11 @@ export const I = {
   shuffle: n(Shuffle), repeat: n(Repeat), repeat1: n(Repeat1), back: n(ChevronLeft),
   alert: n(TriangleAlert), ok: n(CircleCheck), info: n(CircleAlert), stop: n(CircleSlash),
   wind: n(Wind), drops: n(Droplets), footprints: n(Footprints), speaker: n(Speaker), offline: n(WifiOff), thermo: n(Thermometer),
-  vol0: n(VolumeX), vol1: n(Volume1), vol2: n(Volume2), minus: n(Minus), plus: n(Plus),
+  star: n(Star), heart: n(Heart), vol0: n(VolumeX), vol1: n(Volume1), vol2: n(Volume2), minus: n(Minus), plus: n(Plus),
 };
 
 export const CAT_ICON: Record<CategoryKey, IconNode> = {
-  mine: n(Heart), cozy: n(Coffee), dinner: n(UtensilsCrossed), taylor: n(Sparkles), swedish: n(Crown),
+  favorites: n(Star), mine: n(Heart), cozy: n(Coffee), dinner: n(UtensilsCrossed), taylor: n(Sparkles), swedish: n(Crown),
   emo: n(HeartCrack), dance: n(Disc3), folk: n(Leaf), rock: n(Guitar), country: n(Tractor),
 };
 

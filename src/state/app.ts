@@ -1,7 +1,7 @@
 import type { Departures, Disruption, Mode, ModeChoice, Playback, Weather } from '../types';
 import { MUSIC_CATEGORIES, POLL, STALE, STATIONS, stationProfile, type CategoryKey, type StationKey } from '../config/defaults';
 import { createStore } from './store';
-import { initPrefs, prefs, updatePrefs } from './prefs';
+import { initPrefs, MAX_FAVORITES, prefs, updatePrefs, type FavoritePlaylist } from './prefs';
 import { activeMode, overrideExpiry } from './modes';
 import { createPoller, emptyState, type Poller } from '../services/poller';
 import { FatalError } from '../services/http';
@@ -308,11 +308,34 @@ export async function loadPlaylists(force = false): Promise<void> {
   } finally { playlistsLoading = false; }
 }
 
-/** Pinned favourites in their pinned order, else the first four playlists. */
-export function quickTiles(st: PlaylistsState, favorites: string[]): spotify.PlaylistTile[] {
+/** Favourites (with names filled in from the library where missing), in starred order. */
+export function favoriteTiles(st: PlaylistsState, favorites: FavoritePlaylist[]): spotify.PlaylistTile[] {
   const list = st.list ?? [];
-  const pinned = favorites.map((id) => list.find((p) => p.id === id)).filter((p): p is spotify.PlaylistTile => !!p);
-  return (pinned.length ? pinned : list).slice(0, 4);
+  return favorites
+    .map((f) => { const hit = list.find((p) => p.id === f.id); return { id: f.id, name: f.name || hit?.name || '', image: f.image ?? hit?.image ?? null }; })
+    .filter((f) => f.name);
+}
+
+/** Quick buttons: the first four favourites, else the first four playlists. */
+export function quickTiles(st: PlaylistsState, favorites: FavoritePlaylist[]): spotify.PlaylistTile[] {
+  const fav = favoriteTiles(st, favorites);
+  return (fav.length ? fav : st.list ?? []).slice(0, 4);
+}
+
+export const LIKED_TILE: spotify.PlaylistTile = { id: spotify.LIKED_ID, name: 'Liked Songs', image: null };
+
+export function isFavorite(id: string): boolean {
+  return prefs.get().spotify.favorites.some((f) => f.id === id);
+}
+
+/** Star / unstar a playlist. Returns false when the list is full. */
+export function toggleFavorite(t: spotify.PlaylistTile): boolean {
+  if (t.id === spotify.LIKED_ID) return false;
+  const favs = prefs.get().spotify.favorites;
+  if (favs.some((f) => f.id === t.id)) { updatePrefs((x) => { x.spotify.favorites = favs.filter((f) => f.id !== t.id); }); return true; }
+  if (favs.length >= MAX_FAVORITES) return false;
+  updatePrefs((x) => { x.spotify.favorites = [...favs, { id: t.id, name: t.name, image: t.image }]; });
+  return true;
 }
 
 export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
@@ -329,7 +352,9 @@ export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
       return;
     }
     const cur = playbackP.state.get().data;
-    await spotify.playPlaylistOn(tile.id, speaker, cur?.hasDevice ? cur.deviceId : null);
+    const active = cur?.hasDevice ? cur.deviceId : null;
+    if (tile.id === spotify.LIKED_ID) await spotify.playLikedOn(speaker, active);
+    else await spotify.playPlaylistOn(tile.id, speaker, active);
     spotify.spotifyError.set(null);
     setTimeout(() => playbackP.refresh(), 800);
   } catch (e) {
@@ -351,7 +376,7 @@ function catCache(): Record<string, { at: number; list: spotify.PlaylistTile[] }
 
 /** Search results per category, cached for a day so the frame doesn't search on every visit. */
 export async function loadCategory(key: CategoryKey, force = false): Promise<void> {
-  if (key === 'mine') return loadPlaylists(force);
+  if (key === 'mine' || key === 'favorites') return loadPlaylists(force);
   const cat = MUSIC_CATEGORIES.find((c) => c.key === key);
   const cur = categoryLists.get()[key];
   if (!cat?.query || cur?.loading || (cur?.list && !force)) return;

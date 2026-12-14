@@ -484,3 +484,18 @@ input, select { font: inherit; }
 .sp-toast-sub { font-size: 0.9375rem; color: var(--text-2); margin-top: 0.125rem; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(0.75rem); } to { opacity: 1; transform: none; } }
 @keyframes toast-out { to { opacity: 0; } }
+
+/* Favourite stars and the Liked Songs tile */
+.mb-item { position: relative; min-width: 0; }
+.mb-item .mb-tile { width: 100%; }
+.mb-star {
+  position: absolute; top: 0.375rem; right: 0.375rem; width: 2.75rem; height: 2.75rem; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(20, 26, 19, 0.72); color: var(--linen); border: 1px solid rgba(239, 227, 204, 0.25);
+}
+.mb-star svg { width: 1.25rem; height: 1.25rem; }
+.mb-star.on { color: var(--accent); border-color: var(--accent); }
+.mb-star.on svg { fill: currentColor; }
+.mb-cover.liked { background: linear-gradient(135deg, #4B3F8F, #8E9AC4); }
+.mb-cover.liked svg { position: absolute; left: 50%; top: 50%; width: 38%; height: 38%; transform: translate(-50%, -50%); color: #fff; fill: #fff; }
+.mb-full { margin-top: 0.75rem; color: var(--amber); }

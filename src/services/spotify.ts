@@ -16,7 +16,7 @@ const PKCE_KEY = 'hemma.spotify.pkce';
 interface Tokens { access: string; refresh: string; expiresAt: number; scope: string }
 
 export const spotifyConn = createStore<SpotifyConnection>('unconfigured');
-export const RECONNECT_MSG = 'Spotify behöver nya behörigheter för spellistor. Tryck Anslut igen under Inställningar → Spotify.';
+export const RECONNECT_MSG = 'Spotify behöver nya behörigheter. Tryck Anslut igen under Inställningar → Spotify.';
 export const spotifyError = createStore<string | null>(null);
 
 let clientId = '';
@@ -319,11 +319,17 @@ export const speakerMissing = (name: string) =>
  * /me/player/devices when idle, so a previously seen device id is tried once before giving up.
  */
 export async function playPlaylistOn(playlistId: string, speaker: string, activeDeviceId: string | null = null): Promise<void> {
+  return playOn({ context_uri: `spotify:playlist:${playlistId}` }, speaker, activeDeviceId);
+}
+
+type PlayBody = { context_uri: string } | { uris: string[] };
+
+async function playOn(body: PlayBody, speaker: string, activeDeviceId: string | null): Promise<void> {
   if (activeDeviceId) {
     // Something is already playing: switch the music on that device instead of hunting for the speaker.
-    const r = await startContext(playlistId, activeDeviceId);
+    const r = await startPlayback(body, activeDeviceId);
     if (r.ok || r.status === 204) return;
-    if (r.status !== 404) throw new HttpError(r.status, 'Kunde inte starta spellistan');
+    if (r.status !== 404) throw new HttpError(r.status, 'Kunde inte starta musiken');
   }
   const res = await api('/me/player/devices');
   if (!res.ok) throw new HttpError(res.status, 'Kunde inte hämta Spotify-enheter');
@@ -332,20 +338,44 @@ export async function playPlaylistOn(playlistId: string, speaker: string, active
   if (dev?.is_restricted) throw new FatalError(`${speaker} kan inte styras via Spotify Web API`);
   const id = dev?.id ?? cachedDeviceId(speaker);
   if (!id) throw new FatalError(speakerMissing(speaker));
-  const play = await startContext(playlistId, id);
+  const play = await startPlayback(body, id);
   if (play.status === 404) {
     try { localStorage.removeItem(DEVICE_KEY); } catch { /* ignore */ }
     throw new FatalError(speakerMissing(speaker));
   }
-  if (!play.ok && play.status !== 204) throw new HttpError(play.status, 'Kunde inte starta spellistan');
+  if (!play.ok && play.status !== 204) throw new HttpError(play.status, 'Kunde inte starta musiken');
   try { localStorage.setItem(DEVICE_KEY, JSON.stringify({ name: speaker, id })); } catch { /* ignore */ }
 }
 
-function startContext(playlistId: string, deviceId: string): Promise<Response> {
+/** Id of the tile that stands for the user's Liked Songs (not a real playlist id). */
+export const LIKED_ID = 'liked-songs';
+
+/**
+ * Plays Liked Songs. Spotify's collection context (spotify:user:<id>:collection) is tried first, which gives the
+ * whole list; if Spotify refuses it, the 50 most recently liked tracks are played instead (needs user-library-read).
+ */
+export async function playLikedOn(speaker: string, activeDeviceId: string | null = null): Promise<void> {
+  const me = await api('/me');
+  const uid = me.ok ? String(((await me.json()) as { id?: unknown }).id ?? '') : '';
+  if (uid && /^[\w.-]+$/.test(uid)) {
+    try { return await playOn({ context_uri: `spotify:user:${uid}:collection` }, speaker, activeDeviceId); } catch (e) {
+      if (e instanceof FatalError) throw e; // speaker missing etc.: a different body won't help
+    }
+  }
+  const res = await api('/me/tracks?limit=50');
+  if (res.status === 401 || res.status === 403) throw new FatalError(RECONNECT_MSG);
+  if (!res.ok) throw new HttpError(res.status, 'Kunde inte hämta Gillade låtar');
+  const items = ((await res.json()) as { items?: { track?: { uri?: unknown } | null }[] }).items ?? [];
+  const uris = items.map((i) => i?.track?.uri).filter((u): u is string => typeof u === 'string' && u.startsWith('spotify:track:'));
+  if (!uris.length) throw new FatalError('Du har inga gillade låtar ännu');
+  return playOn({ uris }, speaker, activeDeviceId);
+}
+
+function startPlayback(body: PlayBody, deviceId: string): Promise<Response> {
   return api(`/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ context_uri: `spotify:playlist:${playlistId}` }),
+    body: JSON.stringify(body),
   });
 }
 

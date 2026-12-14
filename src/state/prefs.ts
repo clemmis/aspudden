@@ -39,9 +39,26 @@ export interface Prefs {
     clientId: string;
     /** Spotify Connect name of the speaker the quick buttons start playback on. */
     speaker: string;
-    /** Pinned playlist ids for the quick buttons (max 4). Empty = the first four of the user's playlists. */
-    favorites: string[];
+    /** Starred playlists (max 12). The first four are the quick buttons; none = the first four of the user's playlists. */
+    favorites: FavoritePlaylist[];
   };
+}
+
+export interface FavoritePlaylist { id: string; name: string; image: string | null }
+export const MAX_FAVORITES = 12;
+const PLAYLIST_ID = /^[0-9A-Za-z]{10,40}$/;
+
+/** v1 stored bare ids; v2 stores id, name and cover so favourites from search results can be shown anywhere. */
+function validFavorites(raw: unknown[]): FavoritePlaylist[] {
+  const out: FavoritePlaylist[] = [];
+  for (const x of raw) {
+    const f = typeof x === 'string' ? { id: x, name: '', image: null } : isObj(x) ? x : null;
+    if (!f || typeof f.id !== 'string' || !PLAYLIST_ID.test(f.id) || out.some((o) => o.id === f.id)) continue;
+    const name = typeof f.name === 'string' ? f.name.slice(0, 200) : '';
+    const image = typeof f.image === 'string' && /^https:\/\//.test(f.image) && f.image.length < 500 ? f.image : null;
+    out.push({ id: f.id, name, image });
+  }
+  return out.slice(0, MAX_FAVORITES);
 }
 
 export function defaultPrefs(): Prefs {
@@ -142,7 +159,7 @@ export function validatePrefs(raw: unknown): Prefs {
       clientId: typeof s.clientId === 'string' && /^[0-9a-zA-Z]{0,64}$/.test(s.clientId) ? (s.clientId || d.spotify.clientId) : d.spotify.clientId,
       speaker: str(s.speaker, d.spotify.speaker, 80) || d.spotify.speaker,
       favorites: Array.isArray(s.favorites)
-        ? [...new Set(s.favorites.filter((x): x is string => typeof x === 'string' && /^[0-9A-Za-z]{10,40}$/.test(x)))].slice(0, 4)
+        ? validFavorites(s.favorites)
         : [],
     },
   };

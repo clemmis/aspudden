@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { configureSpotify, findDevice, normalizePlayback, normalizePlaylists, playPlaylistOn, searchPlaylists } from '../../src/services/spotify';
+import { configureSpotify, findDevice, normalizePlayback, normalizePlaylists, playLikedOn, playPlaylistOn, searchPlaylists } from '../../src/services/spotify';
 import { validatePrefs } from '../../src/state/prefs';
 
 const PL = '37i9dQZF1DXcBWIGoYBM5M';
@@ -26,7 +26,13 @@ describe('playlists', () => {
   it('validates speaker name and favourites in prefs', () => {
     const p = validatePrefs({ v: 1, spotify: { speaker: '', favorites: [PL, PL, 'x', 5, '1234567890ab', '1234567890cd', '1234567890ef', '1234567890gh'] } });
     expect(p.spotify.speaker).toBe('Living Room speaker');
-    expect(p.spotify.favorites).toEqual([PL, '1234567890ab', '1234567890cd', '1234567890ef']);
+    // v1 bare ids migrate to objects (names filled in from the library later); duplicates and junk dropped
+    expect(p.spotify.favorites.map((f) => f.id)).toEqual([PL, '1234567890ab', '1234567890cd', '1234567890ef', '1234567890gh']);
+    expect(p.spotify.favorites[0]).toEqual({ id: PL, name: '', image: null });
+    const q = validatePrefs({ v: 2, spotify: { favorites: [{ id: PL, name: 'Mysigt', image: 'https://i.scdn.co/x' }, { id: '1234567890ab', name: 'x', image: 'javascript:alert(1)' }] } });
+    expect(q.spotify.favorites).toEqual([{ id: PL, name: 'Mysigt', image: 'https://i.scdn.co/x' }, { id: '1234567890ab', name: 'x', image: null }]);
+    const many = Array.from({ length: 20 }, (_, i) => `fav${String(i).padStart(9, '0')}`);
+    expect(validatePrefs({ v: 2, spotify: { favorites: many } }).spotify.favorites).toHaveLength(12);
   });
 });
 
@@ -125,5 +131,37 @@ describe('logins from before the playlist scopes', () => {
     expect(missingScopes()).toBe(true);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { status: 403, message: 'Insufficient client scope' } }), { status: 403 })));
     await expect(searchPlaylists('cozy')).rejects.toThrow(RECONNECT_MSG);
+  });
+});
+
+describe('Liked Songs', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const login = () => {
+    localStorage.setItem('hemma.spotify.tokens', JSON.stringify({ access: 'A', refresh: 'R', expiresAt: Date.now() + 3600_000, scope: '' }));
+    configureSpotify('abcdefghijklmnopqrstuvwxyz123456');
+  };
+  it('plays the collection context on the active device', async () => {
+    login();
+    const calls: { url: string; body?: string }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body as string | undefined });
+      if (url.endsWith('/me')) return new Response(JSON.stringify({ id: 'stines' }), { status: 200 });
+      return new Response(null, { status: 204 });
+    }));
+    await playLikedOn('Living Room speaker', 'lr');
+    expect(JSON.parse(calls[1].body!)).toEqual({ context_uri: 'spotify:user:stines:collection' });
+  });
+  it('falls back to the latest liked tracks when Spotify refuses the collection context', async () => {
+    login();
+    const bodies: unknown[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/me')) return new Response(JSON.stringify({ id: 'stines' }), { status: 200 });
+      if (url.includes('/me/tracks')) return new Response(JSON.stringify({ items: [{ track: { uri: 'spotify:track:a' } }, { track: null }, { track: { uri: 'spotify:track:b' } }] }), { status: 200 });
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      return new Response(null, { status: 'context_uri' in body ? 400 : 204 });
+    }));
+    await playLikedOn('Living Room speaker', 'lr');
+    expect(bodies.at(-1)).toEqual({ uris: ['spotify:track:a', 'spotify:track:b'] });
   });
 });

@@ -258,3 +258,22 @@ test('settings: default speaker from Spotify devices; Wi-Fi button only inside F
   await page.getByRole('button', { name: 'Byt Wi-Fi-nätverk' }).click();
   expect(await page.evaluate(() => (window as unknown as { wifiOpened: number }).wifiOpened)).toBe(1);
 });
+
+test('stars add playlists to Favoriter; Liked Songs tab has a playable Liked Songs tile (demo)', async ({ page }) => {
+  await page.goto('?demo=true&mode=day');
+  await page.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } });
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByRole('tab', { name: 'Liked Songs' })).toHaveAttribute('aria-selected', 'true');
+  await expect(dlg.getByRole('tab', { name: 'Mina' })).toHaveCount(0);
+  await dlg.getByRole('tab', { name: 'Rock' }).click();
+  await dlg.getByRole('button', { name: 'Lägg till Rock 3 i favoriter' }).click();
+  await expect(dlg.getByRole('button', { name: 'Ta bort Rock 3 från favoriter' })).toHaveAttribute('aria-pressed', 'true');
+  await dlg.getByRole('tab', { name: /Favoriter/ }).click();
+  await expect(dlg.getByRole('tab', { name: 'Favoriter (1)' })).toBeVisible();
+  await expect(dlg.locator('.mb-name')).toHaveText(['Rock 3']);
+  await dlg.getByRole('tab', { name: 'Liked Songs' }).click();
+  await dlg.getByRole('button', { name: 'Spela Liked Songs' }).click();
+  await expect(dlg.locator('.sv-title')).toHaveText('Liked Songs');
+  // the starred playlist is now the first quick button on the home card
+  await page.getByRole('button', { name: /Tillbaka/ }).click();
+});

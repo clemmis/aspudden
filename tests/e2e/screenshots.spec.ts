@@ -27,6 +27,7 @@ const shots: [string, string, ((p: Page) => Promise<void>)?][] = [
   ['24-lang-titel-kvall', '?demo=true&mode=evening&scenario=longtitle'],
   ['25-lang-titel-morgon', '?demo=true&mode=morning&scenario=longtitle'],
   ['26-slumpad-spellista', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: 'Spela något från Mysigt' }).click(); await p.waitForTimeout(400); }],
+  ['27-liked-songs', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } }); await p.getByRole('tab', { name: 'Taylor Swift' }).click(); await p.getByRole('button', { name: 'Lägg till Taylor Swift 2 i favoriter' }).click(); await p.getByRole('tab', { name: 'Liked Songs' }).click(); }],
 ];
 
 for (const [name, query, act] of shots) {

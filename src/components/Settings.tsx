@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Mode, ModeChoice } from '../types';
 import { APP_VERSION, MODE_LABEL, STATIONS, stationProfile, type StationKey } from '../config/defaults';
 import { useStore } from '../state/store';
-import { defaultPrefs, prefs, updatePrefs, type OverrideDuration, type Prefs } from '../state/prefs';
-import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, settingsFocus, changeStation, weatherP, playlists, loadPlaylists } from '../state/app';
+import { defaultPrefs, MAX_FAVORITES, prefs, updatePrefs, type FavoritePlaylist, type OverrideDuration, type Prefs } from '../state/prefs';
+import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, settingsFocus, changeStation, weatherP, playlists, loadPlaylists, favoriteTiles, toggleFavorite } from '../state/app';
 import { beginLogin, configureSpotify, disconnect, grantedScopes, listDevices, type SpeakerOption, missingScopes, RECONNECT_MSG, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
 import { fully, fullyWifi, wifiName } from '../services/brightness';
 import { formatTime } from '../utils/time';
@@ -50,27 +50,25 @@ function SpeakerPicker({ value, connected, onChange }: { value: string; connecte
   );
 }
 
-/** Pin up to four playlists for the quick buttons; none pinned = the first four. */
-function FavoritePicker({ favorites, onChange }: { favorites: string[]; onChange: (f: string[]) => void }) {
+/** Starred playlists: shared with the stars in the Spotify view. The first four are the quick buttons. */
+function FavoritePicker({ favorites }: { favorites: FavoritePlaylist[] }) {
   const st = useStore(playlists);
   useEffect(() => { void loadPlaylists(); }, []);
-  const toggle = (id: string) => {
-    if (favorites.includes(id)) onChange(favorites.filter((x) => x !== id));
-    else if (favorites.length < 4) onChange([...favorites, id]);
-  };
+  const extra = favoriteTiles(st, favorites).filter((f) => !(st.list ?? []).some((p) => p.id === f.id));
+  const rows = [...extra, ...(st.list ?? [])];
   return (
     <div class="fav">
       <div class="fav-head">
-        <span>Snabbknappar (max 4{favorites.length ? `, ${favorites.length} valda` : ', annars dina fyra första'})</span>
+        <span>Favoriter ({favorites.length}/{MAX_FAVORITES}). De fyra första blir snabbknappar{favorites.length ? '' : ', annars dina fyra första spellistor'}.</span>
         <button class="btn" onClick={() => loadPlaylists(true)}>Hämta spellistor</button>
       </div>
       {st.error && <div class="sp-error">{st.error}</div>}
       <div class="fav-list">
-        {(st.list ?? []).map((pl) => {
-          const on = favorites.includes(pl.id);
+        {rows.map((pl) => {
+          const on = favorites.some((f) => f.id === pl.id);
           return (
             <label key={pl.id} class={'fav-item' + (on ? ' on' : '')}>
-              <input type="checkbox" checked={on} disabled={!on && favorites.length >= 4} onChange={() => toggle(pl.id)} />
+              <input type="checkbox" checked={on} disabled={!on && favorites.length >= MAX_FAVORITES} onChange={() => toggleFavorite(pl)} />
               {pl.name}
             </label>
           );
@@ -241,7 +239,7 @@ export function Settings() {
           {conn === 'connected' && <Row label="Behörigheter" id="s-scope"><span class="val" style={{ fontSize: '0.875rem' }}>{grantedScopes()}</span></Row>}
           <Row label="Aktiv enhet" id="s-dev"><span class="val">{s.data?.deviceName ?? '–'}</span></Row>
           <SpeakerPicker value={p.spotify.speaker} connected={conn === 'connected'} onChange={(v) => set((x) => { x.spotify.speaker = v; })} />
-          {conn === 'connected' && <FavoritePicker favorites={p.spotify.favorites} onChange={(f) => set((x) => { x.spotify.favorites = f; })} />}
+          {conn === 'connected' && <FavoritePicker favorites={p.spotify.favorites} />}
           <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
             {conn !== 'connected' ? (
               <button class="btn solid" disabled={!p.spotify.clientId || DEMO} onClick={() => beginLogin().catch((e) => spotifyError.set(String(e.message)))}>

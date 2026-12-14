@@ -81,7 +81,7 @@ export function CategoryStrip({ active }: { active?: string | null }) {
   const busy = useStore(randomBusy);
   return (
     <div class="cat-strip" onClick={(e) => e.stopPropagation()}>
-      {MUSIC_CATEGORIES.filter((c) => c.key !== 'mine').map((c) => (
+      {MUSIC_CATEGORIES.filter((c) => c.query).map((c) => (
         <button key={c.key} class={'cat-ico' + (busy === c.key ? ' busy' : '') + (active === c.key ? ' on' : '')} disabled={!!busy}
           aria-pressed={active === c.key}
           aria-label={`Spela något ${c.key === 'taylor' ? 'med' : 'från'} ${c.label}`} title={c.label} onClick={() => playRandom(c.key)}>
