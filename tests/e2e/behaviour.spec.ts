@@ -211,7 +211,7 @@ test('category icons start a random playlist; the card opens the full browser; h
   await page.goto('?demo=true&mode=day');
   const card = page.locator('.area-spotify');
   const strip = page.locator('.area-strip');
-  await expect(strip.locator('.cat-ico')).toHaveCount(10);
+  await expect(strip.locator('.cat-ico')).toHaveCount(9);
   await expect(card.locator('.sp-vol-val')).toHaveText('40 %');
   const up = card.getByRole('button', { name: 'Höj volymen' });
   await up.click(); await up.click(); await up.click();

@@ -118,7 +118,7 @@ export const SPOTIFY_SCOPES = [
  * Playlist categories in the Spotify view. Each query runs once (Spotify gives personal apps 10 results per search)
  * and the results are interleaved. Tuned 2026-12-14 to the household's own descriptions.
  */
-export type CategoryKey = 'favorites' | 'mine' | 'cozy' | 'dinner' | 'taylor' | 'swedish' | 'emo' | 'dance' | 'folk' | 'rock' | 'country' | 'work';
+export type CategoryKey = 'favorites' | 'mine' | 'cozy' | 'dinner' | 'taylor' | 'swedish' | 'emo' | 'dance' | 'folk' | 'rock' | 'work';
 export interface CategoryQuery { q: string; type?: 'playlist' | 'album' }
 export interface MusicCategory { key: CategoryKey; label: string; query: CategoryQuery[] | null }
 const pl = (...qs: string[]): CategoryQuery[] => qs.map((q) => ({ q }));
@@ -142,7 +142,6 @@ export const MUSIC_CATEGORIES: MusicCategory[] = [
   { key: 'dance', label: 'Dans (EDM)', query: pl('swedish house mafia', 'kygo avicii', 'club hits 2010', 'edm 2010s') },
   { key: 'folk', label: 'Folk', query: pl('noah kahan', 'carter faith', 'indie folk', 'folk pop') },
   { key: 'rock', label: 'Rock', query: pl('red hot chili peppers foo fighters', 'alternative rock classics', '90s 00s rock') },
-  { key: 'country', label: 'Country', query: pl('american country hits', 'country hits', 'modern country') },
   // background for working: white noise, ambience, elevator music, soft office
   { key: 'work', label: 'Jobb', query: pl('white noise', 'ambient work', 'elevator music', 'soft office music') },
 ];

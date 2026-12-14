@@ -3,7 +3,7 @@ import {
   Clock as LClock, Sunrise, Sun, Sunset, Moon, Settings as LSettings, Shuffle, Repeat, Repeat1, ChevronLeft,
   TriangleAlert, CircleCheck, CircleAlert, CircleSlash, Wind, Droplets, Cloud, CloudSun, CloudMoon, CloudRain,
   CloudSnow, CloudFog, CloudLightning, CloudDrizzle, CloudHail, Footprints, Speaker, WifiOff, Thermometer,
-  Heart, Star, Coffee, UtensilsCrossed, Sparkles, Crown, HeartCrack, Disc3, Leaf, Guitar, Tractor, Briefcase, Radio, Volume1, Volume2, VolumeX, Minus, Plus,
+  Heart, Star, Coffee, UtensilsCrossed, Sparkles, Crown, HeartCrack, Disc3, Leaf, Guitar, Briefcase, Radio, Volume1, Volume2, VolumeX, Minus, Plus,
 } from 'lucide';
 import type { CategoryKey } from '../config/defaults';
 import type { WeatherIconKind } from '../services/weather';
@@ -34,7 +34,7 @@ export const I = {
 
 export const CAT_ICON: Record<CategoryKey, IconNode> = {
   favorites: n(Star), mine: n(Heart), cozy: n(Coffee), dinner: n(UtensilsCrossed), taylor: n(Sparkles), swedish: n(Crown),
-  emo: n(HeartCrack), dance: n(Disc3), folk: n(Leaf), rock: n(Guitar), country: n(Tractor), work: n(Briefcase),
+  emo: n(HeartCrack), dance: n(Disc3), folk: n(Leaf), rock: n(Guitar), work: n(Briefcase),
 };
 
 const WX: Record<WeatherIconKind, IconNode> = {
