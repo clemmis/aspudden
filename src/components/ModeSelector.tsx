@@ -31,7 +31,7 @@ export function ModeSelector() {
   return (
     <div class="area-mode" onPointerDown={(e) => e.stopPropagation()}>
       {off && <div class="offline-pill"><Icon node={I.offline} /> Offline</div>}
-      <div class="modesel">
+      <div class={'modesel' + (open ? ' open' : '')}>
         {!open ? (
           <button class="modesel-pill" aria-label={`Visningsläge: ${label}. Tryck för att byta`} aria-expanded="false"
             onClick={(e) => { e.stopPropagation(); setOpen(true); arm(); }}>
