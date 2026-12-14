@@ -4,7 +4,7 @@ import type { Mode, ModeChoice } from '../types';
 import { APP_VERSION, MODE_LABEL, STATIONS, stationProfile, type StationKey } from '../config/defaults';
 import { useStore } from '../state/store';
 import { defaultPrefs, prefs, updatePrefs, type OverrideDuration, type Prefs } from '../state/prefs';
-import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, changeStation, weatherP, playlists, loadPlaylists } from '../state/app';
+import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, settingsFocus, changeStation, weatherP, playlists, loadPlaylists } from '../state/app';
 import { beginLogin, configureSpotify, disconnect, grantedScopes, missingScopes, RECONNECT_MSG, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
 import { fully } from '../services/brightness';
 import { formatTime } from '../utils/time';
@@ -71,6 +71,11 @@ function Field({ id, value, onCommit, type = 'text', inputMode, placeholder }: {
 
 export function Settings() {
   const p = useStore(prefs);
+  useEffect(() => {
+    if (settingsFocus.get() !== 'spotify') return;
+    settingsFocus.set(null);
+    document.getElementById('set-spotify')?.scrollIntoView({ block: 'start' });
+  }, []);
   const choice = useStore(modeChoice);
   const conn = useStore(spotifyConn);
   const spErr = useStore(spotifyError);
@@ -183,7 +188,7 @@ export function Settings() {
           <Row label="Uppdatera var (min)" id="s-wr">{numIn(p.weather.refreshMin, (n) => set((x) => { x.weather.refreshMin = n ?? 15; }), 10, 60, 's-wr')}</Row>
         </div>
 
-        <div class="set-group">
+        <div class="set-group" id="set-spotify">
           <h3>Spotify</h3>
           <Row label="Status" id="s-spst">
             <span class="val">{{ unconfigured: 'Ej konfigurerat', disconnected: 'Ej anslutet', connected: 'Anslutet', expired: 'Behöver anslutas igen' }[conn]}</span>

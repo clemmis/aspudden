@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Mode, Playback } from '../types';
 import { useStore } from '../state/store';
-import { loadPlaylists, playbackP, playRandom, randomBusy, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { loadPlaylists, nudgeVolume, pendingVolume, playbackP, playRandom, randomBusy, shownVolume, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
 import { MUSIC_CATEGORIES } from '../config/defaults';
 import { prefs } from '../state/prefs';
 import { spotifyConn, spotifyError, progressAt } from '../services/spotify';
@@ -93,14 +93,14 @@ export function CategoryStrip() {
 
 /** Compact − / + volume on the home card (10 % steps). */
 function HomeVolume({ p }: { p: Playback }) {
-  const v = p.volume ?? 0;
-  const step = (d: number) => (e: Event) => { e.stopPropagation(); spotifyCommand('volume', Math.max(0, Math.min(100, v + d))); };
+  const v = shownVolume(p, useStore(pendingVolume)) ?? 0;
+  const step = (d: number) => (e: Event) => { e.stopPropagation(); nudgeVolume(d); };
   if (!p.supportsVolume) return <div class="sp-device"><Icon node={volIcon(v)} />{v} %</div>;
   return (
     <div class="sp-vol" onClick={(e) => e.stopPropagation()}>
-      <button class="vol-btn" aria-label="Sänk volymen" disabled={v <= 0} onClick={step(-10)}><Icon node={I.minus} /></button>
+      <button class="vol-btn" aria-label="Sänk volymen" disabled={v <= 0} onClick={step(-5)}><Icon node={I.minus} /></button>
       <span class="sp-vol-val num" aria-label={`Volym ${v} procent`}><Icon node={volIcon(v)} />{v} %</span>
-      <button class="vol-btn" aria-label="Höj volymen" disabled={v >= 100} onClick={step(10)}><Icon node={I.plus} /></button>
+      <button class="vol-btn" aria-label="Höj volymen" disabled={v >= 100} onClick={step(5)}><Icon node={I.plus} /></button>
     </div>
   );
 }

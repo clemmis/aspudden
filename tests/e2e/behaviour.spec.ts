@@ -209,7 +209,10 @@ test('category icons start a random playlist; the card opens the full browser; h
   const card = page.locator('.area-spotify');
   await expect(card.locator('.cat-ico')).toHaveCount(9);
   await expect(card.locator('.sp-vol-val')).toHaveText('40 %');
-  await card.getByRole('button', { name: 'Höj volymen' }).click();
+  const up = card.getByRole('button', { name: 'Höj volymen' });
+  await up.click(); await up.click(); await up.click();
+  await expect(card.locator('.sp-vol-val')).toHaveText('55 %'); // rapid taps accumulate, never jump back
+  await card.getByRole('button', { name: 'Sänk volymen' }).click();
   await expect(card.locator('.sp-vol-val')).toHaveText('50 %');
   await card.getByRole('button', { name: 'Spela något från Emo' }).click();
   await expect(card.locator('.sp-title')).toHaveText(/^Emo \d+$/);
@@ -223,4 +226,6 @@ test('category icons start a random playlist; the card opens the full browser; h
   await dlg.getByRole('button', { name: 'Spela Middag 2' }).click();
   await expect(dlg.locator('.sv-title')).toHaveText('Middag 2');
   await expect(dlg).toContainText('Spelar på Living Room speaker');
+  await dlg.getByRole('button', { name: /Spotify-inställningar/ }).click();
+  await expect(page.locator('#set-spotify')).toBeInViewport();
 });

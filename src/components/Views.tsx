@@ -3,11 +3,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { useStore } from '../state/store';
 import { prefs } from '../state/prefs';
-import { categoryLists, loadCategory, musicCategory, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { categoryLists, loadCategory, musicCategory, pendingVolume, setVolume, shownVolume, settingsFocus, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
 import { minute, now } from '../utils/clock';
 import { formatTime, sameLocalDay, weekdayShort, zoned } from '../utils/time';
 import { fmtTemp, weatherIcon, weatherText } from '../services/weather';
-import { disconnect, fmtMs, progressAt, spotifyConn, spotifyError, beginLogin } from '../services/spotify';
+import { fmtMs, progressAt, spotifyConn, spotifyError } from '../services/spotify';
 import { weatherP } from '../state/app';
 import { DepartureList, StatusLabel, useMetro } from './Metro';
 import { Controls, Progress, SpotifyQuiet, volIcon } from './Spotify';
@@ -176,9 +176,9 @@ export function SpotifyView() {
 
   const actions = (
     <div class="sv-actions">
-      {conn === 'connected' && <button class="btn" onClick={() => playbackP.refresh()}>Uppdatera</button>}
-      {conn === 'connected' && <button class="btn" onClick={() => beginLogin().catch(() => undefined)}>Anslut igen</button>}
-      {conn === 'connected' && <button class="btn" onClick={() => disconnect()}>Koppla från</button>}
+      <button class="btn" onClick={() => { settingsFocus.set('spotify'); view.set('settings'); }}>
+        <Icon node={I.settings} />Spotify-inställningar
+      </button>
     </div>
   );
 
@@ -220,20 +220,21 @@ export function SpotifyView() {
 
 function VolumeControl({ p }: { p: Playback }) {
   const [draft, setDraft] = useState<number | null>(null);
-  if (p.volume === null || !p.supportsVolume) {
+  const shown = shownVolume(p, useStore(pendingVolume));
+  if (shown === null || !p.supportsVolume) {
     return <div class="sv-vol note">Volymen går inte att styra på {p.deviceName ?? 'den här enheten'}.</div>;
   }
-  const v = draft ?? p.volume;
-  const commit = (x: number) => { const c = Math.max(0, Math.min(100, Math.round(x))); setDraft(null); spotifyCommand('volume', c); };
+  const v = draft ?? shown;
+  const commit = (x: number) => { setDraft(null); setVolume(x); };
   return (
     <div class="sv-vol">
-      <button class="ctl small" aria-label="Sänk volymen" onClick={() => commit(v - 10)}><Icon node={I.minus} /></button>
+      <button class="ctl small" aria-label="Sänk volymen" onClick={() => commit(v - 5)}><Icon node={I.minus} /></button>
       <Icon node={volIcon(v)} class="sv-vol-ico" />
       <input type="range" min={0} max={100} step={5} value={v} aria-label="Volym"
         onInput={(e) => setDraft(Number((e.currentTarget as HTMLInputElement).value))}
         onChange={(e) => commit(Number((e.currentTarget as HTMLInputElement).value))} />
       <span class="sv-vol-val num">{v} %</span>
-      <button class="ctl small" aria-label="Höj volymen" onClick={() => commit(v + 10)}><Icon node={I.plus} /></button>
+      <button class="ctl small" aria-label="Höj volymen" onClick={() => commit(v + 5)}><Icon node={I.plus} /></button>
     </div>
   );
 }

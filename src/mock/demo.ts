@@ -10,7 +10,7 @@ import { fromZoned } from '../utils/time';
 export type Scenario =
   | 'normal' | 'minor' | 'major' | 'suspended' | 'cancelled' | 'nodepartures' | 'stalemetro'
   | 'weatherfail' | 'playing' | 'paused' | 'disconnected' | 'nodevice' | 'idle' | 'offline' | 'nightexpanded'
-  | 'walk';
+  | 'walk' | 'longtitle';
 
 export const DEMO_SITE_ID = 1000001; // fictional, clearly not an SL id
 
@@ -137,8 +137,8 @@ export function demoPlayback(now: number, s: Set<Scenario>, base: string, mode: 
     supportsVolume: true,
     isPlaying: !s.has('paused'),
     trackId: 'demo-track',
-    title: evening ? 'Riverside' : 'Holocene',
-    artists: evening ? 'Agnes Obel' : 'Bon Iver',
+    title: s.has('longtitle') ? 'All Too Well (10 Minute Version) (Taylor\'s Version) (From The Vault)' : evening ? 'Riverside' : 'Holocene',
+    artists: s.has('longtitle') ? 'Taylor Swift, Phoebe Bridgers, Chris Stapleton' : evening ? 'Agnes Obel' : 'Bon Iver',
     album: evening ? 'Philharmonics' : 'Bon Iver, Bon Iver',
     artSmall: base + 'demo/cover.svg',
     artLarge: base + 'demo/cover.svg',

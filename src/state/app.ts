@@ -25,6 +25,8 @@ const BASE = import.meta.env.BASE_URL;
 export type View = null | 'weather' | 'metro' | 'spotify' | 'settings';
 /** Category the Spotify view opens on (set by the icons on the home card). */
 export const musicCategory = createStore<CategoryKey>('mine');
+/** Section Settings should scroll to when it opens (e.g. from the Spotify view). */
+export const settingsFocus = createStore<'spotify' | null>(null);
 export const view = createStore<View>(null);
 export const nightAwake = createStore<boolean>(false);
 export const mode = createStore<Mode>('day');
@@ -395,4 +397,38 @@ export async function playRandom(key: CategoryKey, pick: (n: number) => number =
   } finally {
     randomBusy.set(null);
   }
+}
+
+// ---------------- volume ----------------
+/** Volume the user is steering towards. Shown instead of polled values until Spotify has caught up. */
+export const pendingVolume = createStore<number | null>(null);
+let volSendTimer: ReturnType<typeof setTimeout> | undefined;
+let volClearTimer: ReturnType<typeof setTimeout> | undefined;
+
+export function shownVolume(p: Playback | null, pending: number | null): number | null {
+  return pending ?? p?.volume ?? null;
+}
+
+/** Sets the volume: shows it at once, sends one request after taps settle, and ignores stale polls meanwhile. */
+export function setVolume(target: number): void {
+  const v = Math.max(0, Math.min(100, Math.round(target)));
+  pendingVolume.set(v);
+  clearTimeout(volSendTimer);
+  clearTimeout(volClearTimer);
+  volSendTimer = setTimeout(async () => {
+    if (DEMO) {
+      const st = playbackP.state.get();
+      if (st.data) playbackP.state.set({ ...st, data: { ...st.data, volume: v } });
+    } else {
+      try { await spotify.command('volume', v); spotify.spotifyError.set(null); } catch (e) { spotify.spotifyError.set(e instanceof Error ? e.message : 'Fel'); }
+    }
+    // Spotify reports the new volume a little later; keep showing the target until then.
+    volClearTimer = setTimeout(() => { pendingVolume.set(null); if (!DEMO) playbackP.refresh(); }, DEMO ? 0 : 2500);
+  }, DEMO ? 0 : 350);
+}
+
+export function nudgeVolume(delta: number): void {
+  const cur = shownVolume(playbackP.state.get().data, pendingVolume.get());
+  if (cur === null) return;
+  setVolume(cur + delta);
 }

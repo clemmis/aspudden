@@ -23,6 +23,9 @@ const shots: [string, string, ((p: Page) => Promise<void>)?][] = [
   ['20-snabbknappar-kvall', '?demo=true&mode=evening&scenario=nodevice'],
   ['21-spotify-kategorier', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } }); await p.getByRole('tab', { name: 'Mysigt' }).click(); }],
   ['22-spotify-kategorier-kvall', '?demo=true&mode=evening', async (p) => { await p.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } }); await p.getByRole('tab', { name: 'Rock' }).click(); }],
+  ['23-lang-titel-dag', '?demo=true&mode=day&scenario=longtitle'],
+  ['24-lang-titel-kvall', '?demo=true&mode=evening&scenario=longtitle'],
+  ['25-lang-titel-morgon', '?demo=true&mode=morning&scenario=longtitle'],
 ];
 
 for (const [name, query, act] of shots) {
