@@ -220,11 +220,8 @@ export function Spotify({ mode }: { mode: Mode }) {
       onKeyDown={(e) => { if (e.key === 'Enter') view.set(conn === 'connected' ? 'spotify' : 'settings'); }}
       aria-label="Spotify, visa större spelare">
       <div class="sp-head">
-        <div class="card-title">Spotify</div>
-        <div class="sp-head-r">
-          {hasTrack && p!.volume !== null && <HomeVolume p={p!} />}
-          <SpotifyLogo />
-        </div>
+        <div class="sp-head-l"><SpotifyLogo /><div class="card-title">Spotify</div></div>
+        {hasTrack && p!.volume !== null && <HomeVolume p={p!} />}
       </div>
       {hasTrack ? (
         <>
