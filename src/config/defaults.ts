@@ -18,8 +18,15 @@ export const MODE_LABEL: Record<Mode | 'auto', string> = {
  * Coordinates: Aspudden T-bana entrance, approx. (WGS84). Verify in settings if needed.
  */
 export const DEFAULT_STATION = 'Aspudden';
-export const DEFAULT_LAT = 59.3064;
-export const DEFAULT_LON = 18.0015;
+/**
+ * Verified 2026-12-14 against GET /v1/sites: {"id":9293,"name":"Aspudden","abbreviation":"ASU",
+ * "lat":59.30569,"lon":18.00219,"stop_areas":[2611,13071]}; /v1/sites/9293/departures returns line 13 METRO.
+ * Used as the default so the frame never has to download the 1.3–1.6 MB site list. A different station name in
+ * Settings still triggers a runtime lookup.
+ */
+export const DEFAULT_SITE_ID = 9293;
+export const DEFAULT_LAT = 59.3057;
+export const DEFAULT_LON = 18.0022;
 
 /**
  * Stations on line 13 beyond (and including) T-Centralen in the Ropsten direction.

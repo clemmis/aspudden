@@ -44,7 +44,7 @@ export function pickSite(raw: unknown, stationName: string): { site: SiteCandida
 }
 
 export async function resolveSite(stationName: string, proxyBase: string, signal: AbortSignal) {
-  const raw = await getJson(slUrl(ENDPOINTS.sites + '?expand=true', proxyBase), signal, 20_000);
+  const raw = await getJson(slUrl(ENDPOINTS.sites, proxyBase), signal, 30_000);
   return pickSite(raw, stationName);
 }
 

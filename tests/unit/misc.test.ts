@@ -65,6 +65,11 @@ describe('preferences', () => {
   it('defaults to auto on first launch', () => {
     expect(loadPrefs(mem()).mode).toBe('auto');
   });
+  it('uses the verified Aspudden site id by default and for older stored prefs without one', () => {
+    expect(defaultPrefs().transport.siteId).toBe(9293);
+    expect(validatePrefs({ v: 1, transport: { stationName: 'Aspudden', siteId: null } }).transport.siteId).toBe(9293);
+    expect(validatePrefs({ v: 1, transport: { stationName: 'Liljeholmen', siteId: null } }).transport.siteId).toBeNull();
+  });
   it('repairs invalid fields individually and survives corrupt JSON', () => {
     const p = validatePrefs({ v: 1, mode: 'party', schedule: { morning: '25:00', day: '10:00' }, transport: { count: 99, proxyBase: 'http://evil' }, weather: { lat: 'x' } });
     expect(p.mode).toBe('auto');

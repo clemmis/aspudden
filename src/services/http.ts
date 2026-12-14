@@ -37,6 +37,9 @@ export async function fetchWithTimeout(url: string, init: RequestInit = {}, time
 
 export async function getJson<T = unknown>(url: string, signal?: AbortSignal, timeoutMs = 10_000): Promise<T> {
   const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, timeoutMs, signal);
-  if (!res.ok) throw new HttpError(res.status, `HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
+  if (!res.ok) {
+    const msg = res.status === 429 ? 'För många anrop (HTTP 429)' : `HTTP ${res.status}`;
+    throw new HttpError(res.status, msg, parseRetryAfter(res.headers.get('Retry-After')) ?? (res.status === 429 ? 60_000 : null));
+  }
   return (await res.json()) as T;
 }

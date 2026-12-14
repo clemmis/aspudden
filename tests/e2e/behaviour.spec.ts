@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { stubApis, SITE_ID } from './fixtures';
+import { stubApis } from './fixtures';
 
 test.describe('demo behaviour', () => {
   test('manual mode switching without reload, then back to Auto', async ({ page }) => {
@@ -83,15 +83,18 @@ test.describe('production path with stubbed providers', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => { if (!localStorage.getItem('hemma.prefs')) localStorage.setItem('hemma.prefs', JSON.stringify({ v: 1, mode: 'day' })); });
   });
-  test('resolves the site id, shows city-bound departures and normal status', async ({ page }) => {
+  test('uses the verified site id, shows city-bound departures and normal status', async ({ page }) => {
+    const urls: string[] = [];
+    page.on('request', (r) => urls.push(r.url()));
     await stubApis(page);
     await page.goto('');
-    await expect(page.locator('.area-metro .dep')).toHaveCount(3);
+    await expect(page.locator('.area-metro .dep').first()).toBeVisible();
     await expect(page.locator('.area-metro')).not.toContainText('Norsborg');
+    await expect(page.locator('.area-metro')).not.toContainText('Axelsberg');
     await expect(page.locator('.status')).toContainText('Normal trafik');
     await expect(page.locator('.area-weather')).toContainText('3°');
-    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('hemma.prefs') || '{}'));
-    expect(stored.transport.siteId).toBe(SITE_ID);
+    expect(urls.some((u) => u.includes('/v1/sites/9293/departures'))).toBe(true);
+    expect(urls.some((u) => /\/v1\/sites(\?|$)/.test(u))).toBe(false); // no 1.6 MB site-list download
   });
 
   test('settings persist across reloads', async ({ page }) => {

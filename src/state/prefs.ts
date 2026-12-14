@@ -1,5 +1,5 @@
 import type { Mode, ModeChoice } from '../types';
-import { DEFAULT_LAT, DEFAULT_LON, DEFAULT_STATION, METRO_LINE } from '../config/defaults';
+import { DEFAULT_LAT, DEFAULT_LON, DEFAULT_SITE_ID, DEFAULT_STATION, METRO_LINE } from '../config/defaults';
 import { hhmmToMin } from '../utils/time';
 import { createStore } from './store';
 
@@ -56,7 +56,7 @@ export function defaultPrefs(): Prefs {
     brightness: { morning: 70, day: 60, evening: 35, night: 12 },
     transport: {
       stationName: DEFAULT_STATION,
-      siteId: null,
+      siteId: DEFAULT_SITE_ID,
       line: METRO_LINE,
       directionCode: null,
       count: 3,
@@ -117,6 +117,7 @@ export function validatePrefs(raw: unknown): Prefs {
     transport: {
       stationName: str(t.stationName, d.transport.stationName, 80),
       siteId: numOrNull(t.siteId, 1, 99_999_999, null),
+      // (fixed up below: the default station always uses the verified id)
       line: num(t.line, 1, 999, d.transport.line),
       directionCode: numOrNull(t.directionCode, 1, 2, null),
       count: num(t.count, 1, 8, d.transport.count),
@@ -136,6 +137,9 @@ export function validatePrefs(raw: unknown): Prefs {
     },
   };
   if (p.mode === 'auto') p.overrideUntil = null;
+  if (p.transport.siteId === null && p.transport.stationName.toLocaleLowerCase('sv-SE') === DEFAULT_STATION.toLocaleLowerCase('sv-SE')) {
+    p.transport.siteId = DEFAULT_SITE_ID;
+  }
   return p;
 }
 

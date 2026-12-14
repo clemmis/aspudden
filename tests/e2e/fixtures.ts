@@ -17,7 +17,7 @@ export async function stubApis(page: Page, opts: { deviations?: 'ok' | 'fail' | 
         destination: dest, direction_code: dir, state: 'EXPECTED', scheduled: local(now + min * 60_000), expected: local(now + min * 60_000),
         journey: { id: min, state: 'EXPECTED' }, line: { id: 13, designation: '13', transport_mode: 'METRO' }, deviations: [],
       });
-      return r.fulfill({ json: { departures: [mk(5, 'Ropsten', 2), mk(3, 'Norsborg', 1), mk(13, 'Ropsten', 2), mk(21, 'Ropsten', 2)], stop_deviations: [] } });
+      return r.fulfill({ json: { departures: [mk(5, 'Ropsten', 1), mk(3, 'Norsborg', 2), mk(4, 'Axelsberg', 2), mk(13, 'Ropsten', 1), mk(21, 'Ropsten', 1)], stop_deviations: [] } });
     }
     return r.fulfill({ json: [{ id: 1, name: 'Aspö' }, { id: SITE_ID, name: 'Aspudden', stop_areas: [{ type: 'METROSTN' }] }, { id: 7, name: 'Aspuddens skola' }] });
   });

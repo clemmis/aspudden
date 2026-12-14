@@ -22,6 +22,12 @@ describe('departure filtering', () => {
     expect(r.list.map((d) => d.destination)).toEqual(['Ropsten', 'Ropsten', 'Gärdet']);
     expect(r.list.map((d) => Math.round((d.time - NOW) / 60_000))).toEqual([4, 12, 20]);
   });
+  it('real Aspudden response shape (2026-12-14): Ropsten is direction 1, Axelsberg/Norsborg direction 2', () => {
+    const r = norm([dep(1, 'Axelsberg', 2), dep(2, 'Ropsten', 1), dep(5, 'Ropsten', 1), dep(7, 'Ropsten', 1), dep(7, 'Norsborg', 2), dep(12, 'Axelsberg', 2)]);
+    expect(r.learnedDirection).toBe(1);
+    expect(r.list.map((d) => d.destination)).toEqual(['Ropsten', 'Ropsten', 'Ropsten']);
+    expect(r.shortTurns).toBe(0);
+  });
   it('learns the direction code from destinations instead of assuming one', () => {
     expect(learnDirection([dep(1, 'Ropsten', 1), dep(2, 'Norsborg', 2)] as never, 13)).toBe(1);
     const r = norm([dep(4, 'Ropsten', 1), dep(5, 'Norsborg', 2)]);

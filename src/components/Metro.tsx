@@ -86,7 +86,12 @@ export function Metro({ mode }: { mode: Mode }) {
   } else if (upcoming.length === 0 && !depStale) {
     body = <div class="empty">Inga kommande avgångar</div>;
   } else if (upcoming.length === 0) {
-    body = <div class="empty">Avgångar ej tillgängliga</div>;
+    body = (
+      <div class="empty">
+        Avgångar ej tillgängliga
+        <small>{dep.error ? dep.error + ' · ' : ''}senast hämtat {dep.updatedAt ? formatTime(dep.updatedAt) : '–'}</small>
+      </div>
+    );
   } else {
     body = <DepartureList list={list} now={t} max={max} stale={depStale} />;
   }
