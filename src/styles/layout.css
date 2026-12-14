@@ -566,3 +566,5 @@ input, select { font: inherit; }
 .area-clock .clock-date { font-size: 2.125rem; margin-top: 0.75rem; }
 .dash[data-mode='morning'] .area-clock .clock-time { font-size: 9.25rem; }
 .area-mode .offline-pill { height: 2rem; padding: 0; }
+/* Equal outer margins: same space above and below, and left and right */
+.dash, .dash[data-mode='morning'], .dash.has-alert { padding: 2.625rem 3.5rem; }
