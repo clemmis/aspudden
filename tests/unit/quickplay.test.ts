@@ -98,6 +98,7 @@ describe('volume and search', () => {
     expect(urls).toHaveLength(2);
     expect(new URL(urls[0]).searchParams.get('limit')).toBe('10');
     expect(new URL(urls[0]).searchParams.get('type')).toBe('playlist');
+    expect(new URL(urls[0]).searchParams.has('market')).toBe(false); // from_token 403s on personal-tier apps
     expect(out).toHaveLength(9 + 3);
   });
 });

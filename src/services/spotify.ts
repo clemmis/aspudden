@@ -353,7 +353,8 @@ export async function searchPlaylists(query: string, signal?: AbortSignal): Prom
   const out: PlaylistTile[] = [];
   const seen = new Set<string>();
   for (const offset of [0, 10]) {
-    const q = new URLSearchParams({ q: query, type: 'playlist', limit: '10', offset: String(offset), market: 'from_token' });
+    const q = new URLSearchParams({ q: query, type: 'playlist', limit: '10', offset: String(offset) })
+    // No market=from_token: it needs the user's country, which Spotify withholds from personal-tier apps (403 "Insufficient client scope").;
     const res = await api('/search?' + q.toString(), {}, signal);
     if (res.status === 401 || res.status === 403) throw new FatalError('Anslut Spotify igen för att söka spellistor');
     if (!res.ok) throw new HttpError(res.status, `Spotify HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
