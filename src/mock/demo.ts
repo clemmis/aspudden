@@ -131,7 +131,10 @@ export function demoPlayback(now: number, s: Set<Scenario>, base: string, mode: 
   const evening = mode === 'evening' || mode === 'night';
   return {
     hasDevice: true,
-    deviceName: 'Vardagsrummet',
+    deviceName: 'Living Room speaker',
+    deviceId: 'demo-living-room',
+    volume: 40,
+    supportsVolume: true,
     isPlaying: !s.has('paused'),
     trackId: 'demo-track',
     title: evening ? 'Riverside' : 'Holocene',
@@ -151,4 +154,9 @@ export function demoPlayback(now: number, s: Set<Scenario>, base: string, mode: 
 /** Demo playlist tiles (fictional names, local cover). */
 export function demoPlaylists(base: string): PlaylistTile[] {
   return ['Söndagsmorgon', 'Middag', 'Fokus', 'Kvällslugnt', 'Fest'].map((name, i) => ({ id: 'demoPlaylist0' + i, name, image: base + 'demo/cover.svg' }));
+}
+
+/** Demo search results: clearly fictional names, local cover. */
+export function demoSearch(label: string, base: string): PlaylistTile[] {
+  return Array.from({ length: 12 }, (_, i) => ({ id: `demoSearch${label.replace(/[^A-Za-z]/g, '')}${i}`.padEnd(12, 'x'), name: `${label} ${i + 1}`, image: base + 'demo/cover.svg' }));
 }

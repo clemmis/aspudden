@@ -1,17 +1,18 @@
+import type { Playback } from '../types';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { useStore } from '../state/store';
 import { prefs } from '../state/prefs';
-import { playbackP, spotifyCommand, view } from '../state/app';
+import { categoryLists, loadCategory, musicCategory, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
 import { minute, now } from '../utils/clock';
 import { formatTime, sameLocalDay, weekdayShort, zoned } from '../utils/time';
 import { fmtTemp, weatherIcon, weatherText } from '../services/weather';
 import { disconnect, fmtMs, progressAt, spotifyConn, spotifyError, beginLogin } from '../services/spotify';
 import { weatherP } from '../state/app';
 import { DepartureList, StatusLabel, useMetro } from './Metro';
-import { Controls, Progress, SpotifyLogo, SpotifyQuiet } from './Spotify';
-import { I, Icon, WxIcon } from './Icons';
-import { stationProfile } from '../config/defaults';
+import { Controls, Progress, SpotifyQuiet, volIcon } from './Spotify';
+import { CAT_ICON, I, Icon, WxIcon } from './Icons';
+import { MUSIC_CATEGORIES, stationProfile } from '../config/defaults';
 
 export function Overlay({ title, meta, children, scroll = true }: { title: string; meta?: ComponentChildren; children: ComponentChildren; scroll?: boolean }) {
   useEffect(() => {
@@ -177,36 +178,94 @@ export function SpotifyView() {
     <div class="sv-actions">
       {conn === 'connected' && <button class="btn" onClick={() => playbackP.refresh()}>Uppdatera</button>}
       {conn === 'connected' && <button class="btn" onClick={() => beginLogin().catch(() => undefined)}>Anslut igen</button>}
-      <SpotifyLogo />
+      {conn === 'connected' && <button class="btn" onClick={() => disconnect()}>Koppla från</button>}
     </div>
   );
 
-  if (!p || !p.hasDevice || !p.title || conn !== 'connected') {
-    return <Overlay title="Spotify"><div class="sv"><div class="sv-main"><SpotifyQuiet p={p} />{actions}</div></div></Overlay>;
-  }
-  const pos = progressAt(p, now());
+  const playing = p && p.hasDevice && p.title && conn === 'connected';
+  const pos = playing ? progressAt(p, now()) : 0;
   return (
-    <Overlay title="Spotify" meta={p.deviceName ? `Spelar på ${p.deviceName}` : undefined} scroll={false}>
-      <div class="sv">
-        {p.artLarge && <img class="sv-art" src={p.artLarge} alt={`Omslag: ${p.album ?? ''}`} width={640} height={640} decoding="async" />}
-        <div class="sv-main">
-          <div class="sv-title">{p.title}</div>
-          <div class="sv-artist">{p.artists}</div>
-          {p.album && <div class="sv-album">{p.album}</div>}
-          <div class="sv-seek" role="slider" tabIndex={0} aria-label="Spola" aria-valuemin={0} aria-valuemax={Math.round(p.durationMs / 1000)}
-            aria-valuenow={Math.round(pos / 1000)} onClick={seek}>
-            <Progress p={p} />
-            <div class="sv-times num"><span>{fmtMs(pos)}</span><span>{fmtMs(p.durationMs)}</span></div>
-          </div>
-          <Controls p={p} extended />
+    <Overlay title="Spotify" meta={playing && p.deviceName ? `Spelar på ${p.deviceName}` : undefined} scroll={false}>
+      <div class="sv2">
+        <div class="sv2-player">
+          {playing ? (
+            <>
+              <div class="sv2-now">
+                {p.artLarge && <img class="sv2-art" src={p.artLarge} alt={`Omslag: ${p.album ?? ''}`} width={640} height={640} decoding="async" />}
+                <div class="sv2-meta">
+                  <div class="sv-title">{p.title}</div>
+                  <div class="sv-artist">{p.artists}</div>
+                  {p.album && <div class="sv-album">{p.album}</div>}
+                </div>
+              </div>
+              <div class="sv-seek" role="slider" tabIndex={0} aria-label="Spola" aria-valuemin={0} aria-valuemax={Math.round(p.durationMs / 1000)}
+                aria-valuenow={Math.round(pos / 1000)} onClick={seek}>
+                <Progress p={p} />
+                <div class="sv-times num"><span>{fmtMs(pos)}</span><span>{fmtMs(p.durationMs)}</span></div>
+              </div>
+              <Controls p={p} extended />
+              <VolumeControl p={p} />
+            </>
+          ) : (
+            <SpotifyQuiet p={p} tiles={false} />
+          )}
           {err && <div class="sp-error">{err}</div>}
           {actions}
-          <div class="note" style={{ marginTop: '0.75rem' }}>
-            Fjärrkontroll för en befintlig Spotify-enhet. Ingen musik spelas på ramen.
-            {' '}<button class="btn" style={{ minHeight: '2.5rem', marginLeft: '0.5rem' }} onClick={() => disconnect()}>Koppla från</button>
-          </div>
         </div>
+        {conn === 'connected' && <MusicBrowser />}
       </div>
     </Overlay>
+  );
+}
+
+function VolumeControl({ p }: { p: Playback }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  if (p.volume === null || !p.supportsVolume) {
+    return <div class="sv-vol note">Volymen går inte att styra på {p.deviceName ?? 'den här enheten'}.</div>;
+  }
+  const v = draft ?? p.volume;
+  const commit = (x: number) => { const c = Math.max(0, Math.min(100, Math.round(x))); setDraft(null); spotifyCommand('volume', c); };
+  return (
+    <div class="sv-vol">
+      <button class="ctl small" aria-label="Sänk volymen" onClick={() => commit(v - 10)}><Icon node={I.minus} /></button>
+      <Icon node={volIcon(v)} class="sv-vol-ico" />
+      <input type="range" min={0} max={100} step={5} value={v} aria-label="Volym"
+        onInput={(e) => setDraft(Number((e.currentTarget as HTMLInputElement).value))}
+        onChange={(e) => commit(Number((e.currentTarget as HTMLInputElement).value))} />
+      <span class="sv-vol-val num">{v} %</span>
+      <button class="ctl small" aria-label="Höj volymen" onClick={() => commit(v + 10)}><Icon node={I.plus} /></button>
+    </div>
+  );
+}
+
+function MusicBrowser() {
+  const cat = useStore(musicCategory);
+  const lists = useStore(categoryLists);
+  const mine = useStore(playlists);
+  const fav = useStore(prefs).spotify.favorites;
+  const busy = useStore(quickBusy);
+  useEffect(() => { void loadCategory(cat); }, [cat]);
+  const st = cat === 'mine'
+    ? { list: mine.list ? [...quickTiles(mine, fav), ...mine.list].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i) : null, error: mine.error, loading: false }
+    : lists[cat] ?? { list: null, error: null, loading: true };
+  return (
+    <div class="mb">
+      <div class="mb-cats" role="tablist" aria-label="Kategorier">
+        {MUSIC_CATEGORIES.map((c) => (
+          <button key={c.key} role="tab" aria-selected={c.key === cat} class={'mb-cat' + (c.key === cat ? ' on' : '')} onClick={() => musicCategory.set(c.key)}>
+            <Icon node={CAT_ICON[c.key]} />{c.label}
+          </button>
+        ))}
+      </div>
+      <div class="mb-grid">
+        {st.list?.map((t) => (
+          <button key={t.id} class={'mb-tile' + (busy === t.id ? ' busy' : '')} disabled={!!busy} aria-label={`Spela ${t.name}`} onClick={() => quickPlay(t)}>
+            <span class="mb-cover">{t.image && <img src={t.image} alt="" width={160} height={160} loading="lazy" decoding="async" />}</span>
+            <span class="mb-name">{t.name}</span>
+          </button>
+        ))}
+        {!st.list?.length && <div class="note">{st.error ?? (st.loading ? 'Hämtar spellistor …' : 'Inga spellistor hittades.')}</div>}
+      </div>
+    </div>
   );
 }

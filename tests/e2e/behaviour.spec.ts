@@ -35,7 +35,7 @@ test.describe('demo behaviour', () => {
     await page.getByRole('button', { name: /Spotify, visa/ }).click();
     await expect(page.getByRole('dialog', { name: 'Spotify' })).toContainText('Holocene');
     await page.getByRole('button', { name: 'Pausa' }).click();
-    await expect(page.getByRole('button', { name: 'Spela' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Spela', exact: true })).toBeVisible();
   });
 
   test('disruption: banner shown and never together with Normal trafik', async ({ page }) => {
@@ -202,4 +202,20 @@ test('recovers from a stale page whose script 404s (old deploy cached), never wh
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(17, 27, 21)');
   await expect(page.locator('.dash')).toBeVisible({ timeout: 20_000 });
   expect(page.url()).not.toContain('_r=');
+});
+
+test('category icons open the Spotify browser; picking a playlist keeps playing on the same speaker (demo)', async ({ page }) => {
+  await page.goto('?demo=true&mode=day');
+  const card = page.locator('.area-spotify');
+  await expect(card.locator('.cat-ico')).toHaveCount(9);
+  await expect(card).toContainText('40 %');
+  await card.getByRole('button', { name: 'Spellistor: Emo' }).click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.getByRole('tab', { name: 'Emo' })).toHaveAttribute('aria-selected', 'true');
+  await dlg.getByRole('tab', { name: 'Middag' }).click();
+  await dlg.getByRole('button', { name: 'Spela Middag 2' }).click();
+  await expect(dlg.locator('.sv-title')).toHaveText('Middag 2');
+  await expect(dlg).toContainText('Spelar på Living Room speaker');
+  await dlg.getByRole('button', { name: 'Höj volymen' }).click();
+  await expect(dlg.locator('.sv-vol-val')).toHaveText('50 %');
 });

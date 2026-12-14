@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { configureSpotify, findDevice, normalizePlaylists, playPlaylistOn } from '../../src/services/spotify';
+import { configureSpotify, findDevice, normalizePlayback, normalizePlaylists, playPlaylistOn, searchPlaylists } from '../../src/services/spotify';
 import { validatePrefs } from '../../src/state/prefs';
 
 const PL = '37i9dQZF1DXcBWIGoYBM5M';
@@ -72,5 +72,44 @@ describe('start a playlist on the speaker', () => {
     calls.length = 0;
     await expect(playPlaylistOn(PL, 'Living Room speaker')).rejects.toThrow(/syns inte/);
     expect(calls).toHaveLength(1); // stale id was forgotten
+  });
+});
+
+describe('volume and search', () => {
+  it('reads volume only when the device reports it', () => {
+    const p = normalizePlayback({ device: { id: 'lr', name: 'Living Room speaker', volume_percent: 37.6, supports_volume: true } }, 0);
+    expect([p.deviceId, p.volume, p.supportsVolume]).toEqual(['lr', 38, true]);
+    const q = normalizePlayback({ device: { id: 'tv', name: 'TV', volume_percent: null, supports_volume: false } }, 0);
+    expect([q.volume, q.supportsVolume]).toEqual([null, false]);
+  });
+  it('searches two pages of 10 (the 2026 dev-mode cap), skips null items and duplicates', async () => {
+    localStorage.setItem('hemma.spotify.tokens', JSON.stringify({ access: 'A', refresh: 'R', expiresAt: Date.now() + 3600_000, scope: '' }));
+    configureSpotify('abcdefghijklmnopqrstuvwxyz123456');
+    const urls: string[] = [];
+    const page = (n: number) => Array.from({ length: 10 }, (_, i) => (i === 3 ? null : { id: `pl${String(n + i).padStart(10, '0')}`, name: `P${n + i}`, images: [] }));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      urls.push(url);
+      const off = Number(new URL(url).searchParams.get('offset'));
+      const items = off === 0 ? page(0) : [...page(10).slice(0, 4), { id: 'pl0000000000', name: 'dup', images: [] }];
+      return new Response(JSON.stringify({ playlists: { items } }), { status: 200 });
+    }));
+    const out = await searchPlaylists('cozy');
+    vi.unstubAllGlobals();
+    expect(urls).toHaveLength(2);
+    expect(new URL(urls[0]).searchParams.get('limit')).toBe('10');
+    expect(new URL(urls[0]).searchParams.get('type')).toBe('playlist');
+    expect(out).toHaveLength(9 + 3);
+  });
+});
+
+describe('switching music while something plays', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('starts the playlist on the active device without looking up the speaker', async () => {
+    localStorage.setItem('hemma.spotify.tokens', JSON.stringify({ access: 'A', refresh: 'R', expiresAt: Date.now() + 3600_000, scope: '' }));
+    configureSpotify('abcdefghijklmnopqrstuvwxyz123456');
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => { urls.push(url); return new Response(null, { status: 204 }); }));
+    await playPlaylistOn(PL, 'Living Room speaker', 'kitchen');
+    expect(urls).toEqual(['https://api.spotify.com/v1/me/player/play?device_id=kitchen']);
   });
 });

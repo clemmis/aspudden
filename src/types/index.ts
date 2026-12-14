@@ -86,6 +86,10 @@ export type TrafficStatus = 'normal' | 'minor' | 'major' | 'suspended' | 'unknow
 export interface Playback {
   hasDevice: boolean;
   deviceName: string | null;
+  deviceId: string | null;
+  /** 0–100, null when the device doesn't report it */
+  volume: number | null;
+  supportsVolume: boolean;
   isPlaying: boolean;
   trackId: string | null;
   title: string | null;

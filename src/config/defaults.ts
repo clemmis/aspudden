@@ -104,3 +104,19 @@ export const SPOTIFY_SCOPES = [
   'playlist-read-private',
   'playlist-read-collaborative',
 ];
+
+/** Playlist categories in the Spotify view. Playlists come from Spotify's playlist search for `query`. */
+export type CategoryKey = 'mine' | 'cozy' | 'dinner' | 'taylor' | 'swedish' | 'emo' | 'dance' | 'folk' | 'rock' | 'country';
+export interface MusicCategory { key: CategoryKey; label: string; query: string | null }
+export const MUSIC_CATEGORIES: MusicCategory[] = [
+  { key: 'mine', label: 'Mina', query: null }, // the user's own and followed playlists
+  { key: 'cozy', label: 'Mysigt', query: 'cozy' },
+  { key: 'dinner', label: 'Middag', query: 'dinner' },
+  { key: 'taylor', label: 'Taylor Swift', query: 'Taylor Swift' },
+  { key: 'swedish', label: 'Svenskt', query: 'svenska' },
+  { key: 'emo', label: 'Emo', query: 'emo' },
+  { key: 'dance', label: 'Dans (EDM)', query: 'edm dance' },
+  { key: 'folk', label: 'Folk', query: 'folk' },
+  { key: 'rock', label: 'Rock', query: 'rock' },
+  { key: 'country', label: 'Country', query: 'country' },
+];

@@ -166,12 +166,12 @@ async function api(path: string, init: RequestInit = {}, signal?: AbortSignal, r
 interface RawImage { url: string; width?: number | null }
 export function normalizePlayback(j: Record<string, unknown> | null, sampledAt: number): Playback {
   const empty: Playback = {
-    hasDevice: false, deviceName: null, isPlaying: false, trackId: null, title: null, artists: null, album: null,
+    hasDevice: false, deviceName: null, deviceId: null, volume: null, supportsVolume: false, isPlaying: false, trackId: null, title: null, artists: null, album: null,
     artSmall: null, artLarge: null, progressMs: 0, durationMs: 0, shuffle: false, repeat: 'off', disallows: {}, sampledAt,
   };
   if (!j) return empty;
   const item = j.item as Record<string, unknown> | null;
-  const device = j.device as { name?: string } | undefined;
+  const device = j.device as { id?: string | null; name?: string; volume_percent?: number | null; supports_volume?: boolean } | undefined;
   const images: RawImage[] =
     ((item?.album as { images?: RawImage[] } | undefined)?.images) ??
     ((item?.images as RawImage[] | undefined)) ??
@@ -187,6 +187,9 @@ export function normalizePlayback(j: Record<string, unknown> | null, sampledAt: 
   return {
     hasDevice: !!device,
     deviceName: device?.name ?? null,
+    deviceId: typeof device?.id === 'string' ? device.id : null,
+    volume: typeof device?.volume_percent === 'number' ? Math.max(0, Math.min(100, Math.round(device.volume_percent))) : null,
+    supportsVolume: device?.supports_volume !== false && typeof device?.volume_percent === 'number',
     isPlaying: j.is_playing === true,
     trackId: (item?.id as string) ?? null,
     title: (item?.name as string) ?? null,
@@ -210,7 +213,7 @@ export async function fetchPlayback(signal: AbortSignal): Promise<Playback> {
   return normalizePlayback(await res.json(), Date.now());
 }
 
-export type Command = 'play' | 'pause' | 'next' | 'previous' | 'seek' | 'shuffle' | 'repeat';
+export type Command = 'play' | 'pause' | 'next' | 'previous' | 'seek' | 'shuffle' | 'repeat' | 'volume';
 
 export async function command(cmd: Command, arg?: number | boolean | string): Promise<void> {
   const map: Record<Command, [string, string]> = {
@@ -221,6 +224,7 @@ export async function command(cmd: Command, arg?: number | boolean | string): Pr
     seek: ['PUT', `/me/player/seek?position_ms=${Math.max(0, Math.round(Number(arg) || 0))}`],
     shuffle: ['PUT', `/me/player/shuffle?state=${arg ? 'true' : 'false'}`],
     repeat: ['PUT', `/me/player/repeat?state=${encodeURIComponent(String(arg))}`],
+    volume: ['PUT', `/me/player/volume?volume_percent=${Math.max(0, Math.min(100, Math.round(Number(arg) || 0)))}`],
   };
   const [method, path] = map[cmd];
   const res = await api(path, { method });
@@ -294,7 +298,13 @@ export const speakerMissing = (name: string) =>
  * Start a playlist on the named Spotify Connect / Cast speaker. Cast speakers often drop out of
  * /me/player/devices when idle, so a previously seen device id is tried once before giving up.
  */
-export async function playPlaylistOn(playlistId: string, speaker: string): Promise<void> {
+export async function playPlaylistOn(playlistId: string, speaker: string, activeDeviceId: string | null = null): Promise<void> {
+  if (activeDeviceId) {
+    // Something is already playing: switch the music on that device instead of hunting for the speaker.
+    const r = await startContext(playlistId, activeDeviceId);
+    if (r.ok || r.status === 204) return;
+    if (r.status !== 404) throw new HttpError(r.status, 'Kunde inte starta spellistan');
+  }
   const res = await api('/me/player/devices');
   if (!res.ok) throw new HttpError(res.status, 'Kunde inte hämta Spotify-enheter');
   const devices = ((await res.json()) as { devices?: RawDevice[] }).devices ?? [];
@@ -302,15 +312,36 @@ export async function playPlaylistOn(playlistId: string, speaker: string): Promi
   if (dev?.is_restricted) throw new FatalError(`${speaker} kan inte styras via Spotify Web API`);
   const id = dev?.id ?? cachedDeviceId(speaker);
   if (!id) throw new FatalError(speakerMissing(speaker));
-  const play = await api(`/me/player/play?device_id=${encodeURIComponent(id)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ context_uri: `spotify:playlist:${playlistId}` }),
-  });
+  const play = await startContext(playlistId, id);
   if (play.status === 404) {
     try { localStorage.removeItem(DEVICE_KEY); } catch { /* ignore */ }
     throw new FatalError(speakerMissing(speaker));
   }
   if (!play.ok && play.status !== 204) throw new HttpError(play.status, 'Kunde inte starta spellistan');
   try { localStorage.setItem(DEVICE_KEY, JSON.stringify({ name: speaker, id })); } catch { /* ignore */ }
+}
+
+function startContext(playlistId: string, deviceId: string): Promise<Response> {
+  return api(`/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ context_uri: `spotify:playlist:${playlistId}` }),
+  });
+}
+
+/** Playlist search. Since Feb 2026 dev-mode apps get at most 10 results per call, so two pages are fetched. */
+export async function searchPlaylists(query: string, signal?: AbortSignal): Promise<PlaylistTile[]> {
+  const out: PlaylistTile[] = [];
+  const seen = new Set<string>();
+  for (const offset of [0, 10]) {
+    const q = new URLSearchParams({ q: query, type: 'playlist', limit: '10', offset: String(offset), market: 'from_token' });
+    const res = await api('/search?' + q.toString(), {}, signal);
+    if (res.status === 401 || res.status === 403) throw new FatalError('Anslut Spotify igen för att söka spellistor');
+    if (!res.ok) throw new HttpError(res.status, `Spotify HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
+    const raw = ((await res.json()) as { playlists?: { items?: unknown[] } }).playlists ?? { items: [] };
+    const page = normalizePlaylists(raw);
+    for (const p of page) if (!seen.has(p.id)) { seen.add(p.id); out.push(p); }
+    if ((raw.items?.length ?? 0) < 10) break; // count raw items: Spotify pads results with nulls
+  }
+  return out;
 }

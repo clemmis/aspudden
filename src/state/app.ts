@@ -1,5 +1,5 @@
 import type { Departures, Disruption, Mode, ModeChoice, Playback, Weather } from '../types';
-import { POLL, STALE, STATIONS, stationProfile, type StationKey } from '../config/defaults';
+import { MUSIC_CATEGORIES, POLL, STALE, STATIONS, stationProfile, type CategoryKey, type StationKey } from '../config/defaults';
 import { createStore } from './store';
 import { initPrefs, prefs, updatePrefs } from './prefs';
 import { activeMode, overrideExpiry } from './modes';
@@ -11,7 +11,7 @@ import { fetchDeviations, normalizeDeviations, resetDeviationCache } from '../se
 import * as spotify from '../services/spotify';
 import { freezeTime, minute, now, startMinuteTicker } from '../utils/clock';
 import { minutesOfDay, sameLocalDay } from '../utils/time';
-import { DEMO_SITE_ID, DEMO_TIME, demoDepartures, demoDeviations, demoPlayback, demoPlaylists, demoWeather, type Scenario } from '../mock/demo';
+import { DEMO_SITE_ID, DEMO_TIME, demoDepartures, demoDeviations, demoPlayback, demoPlaylists, demoSearch, demoWeather, type Scenario } from '../mock/demo';
 import { applyBrightness } from '../services/brightness';
 
 // ---------------- demo detection ----------------
@@ -23,6 +23,8 @@ const BASE = import.meta.env.BASE_URL;
 
 // ---------------- UI state ----------------
 export type View = null | 'weather' | 'metro' | 'spotify' | 'settings';
+/** Category the Spotify view opens on (set by the icons on the home card). */
+export const musicCategory = createStore<CategoryKey>('mine');
 export const view = createStore<View>(null);
 export const nightAwake = createStore<boolean>(false);
 export const mode = createStore<Mode>('day');
@@ -264,6 +266,7 @@ export async function spotifyCommand(cmd: spotify.Command, arg?: number | boolea
     if (cmd === 'shuffle') next.shuffle = !!arg;
     if (cmd === 'repeat') next.repeat = arg as Playback['repeat'];
     if (cmd === 'next' || cmd === 'previous') next.progressMs = 0;
+    if (cmd === 'volume') next.volume = Number(arg);
     playbackP.state.set({ ...playbackP.state.get(), data: next });
     return;
   }
@@ -273,6 +276,7 @@ export async function spotifyCommand(cmd: spotify.Command, arg?: number | boolea
     const t = now();
     playbackP.state.set({ ...st, data: { ...st.data, isPlaying: cmd === 'play', progressMs: spotify.progressAt(st.data, t), sampledAt: t } });
   }
+  if (st.data && cmd === 'volume') playbackP.state.set({ ...st, data: { ...st.data, volume: Number(arg) } });
   try {
     await spotify.command(cmd, arg);
     spotify.spotifyError.set(null);
@@ -317,12 +321,13 @@ export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
     if (DEMO) {
       const t = now();
       playbackP.state.set({ ...playbackP.state.get(), data: {
-        ...spotify.normalizePlayback(null, t), hasDevice: true, deviceName: speaker, isPlaying: true, trackId: 'demo-' + tile.id,
+        ...spotify.normalizePlayback(null, t), hasDevice: true, deviceName: speaker, deviceId: 'demo-living-room', volume: 40, supportsVolume: true, isPlaying: true, trackId: 'demo-' + tile.id,
         title: tile.name, artists: 'Spellista', album: tile.name, artSmall: tile.image, artLarge: tile.image, durationMs: 240_000,
       } });
       return;
     }
-    await spotify.playPlaylistOn(tile.id, speaker);
+    const cur = playbackP.state.get().data;
+    await spotify.playPlaylistOn(tile.id, speaker, cur?.hasDevice ? cur.deviceId : null);
     spotify.spotifyError.set(null);
     setTimeout(() => playbackP.refresh(), 800);
   } catch (e) {
@@ -330,4 +335,40 @@ export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
   } finally {
     quickBusy.set(null);
   }
+}
+
+// ---------------- playlist categories ----------------
+export interface CategoryState { list: spotify.PlaylistTile[] | null; error: string | null; loading: boolean }
+const CAT_KEY = 'hemma.spotify.categories';
+const CAT_TTL = 24 * 3600_000;
+export const categoryLists = createStore<Partial<Record<CategoryKey, CategoryState>>>({});
+
+function catCache(): Record<string, { at: number; list: spotify.PlaylistTile[] }> {
+  try { return JSON.parse(localStorage.getItem(CAT_KEY) || '{}') || {}; } catch { return {}; }
+}
+
+/** Search results per category, cached for a day so the frame doesn't search on every visit. */
+export async function loadCategory(key: CategoryKey, force = false): Promise<void> {
+  if (key === 'mine') return loadPlaylists(force);
+  const cat = MUSIC_CATEGORIES.find((c) => c.key === key);
+  const cur = categoryLists.get()[key];
+  if (!cat?.query || cur?.loading || (cur?.list && !force)) return;
+  const setCat = (v: CategoryState) => categoryLists.set({ ...categoryLists.get(), [key]: v });
+  if (DEMO) { setCat({ list: demoSearch(cat.label, BASE), error: null, loading: false }); return; }
+  const cached = catCache()[key];
+  if (!force && cached && Date.now() - cached.at < CAT_TTL && Array.isArray(cached.list)) { setCat({ list: cached.list, error: null, loading: false }); return; }
+  if (spotify.spotifyConn.get() !== 'connected') return;
+  setCat({ list: cur?.list ?? null, error: null, loading: true });
+  try {
+    const list = await spotify.searchPlaylists(cat.query);
+    setCat({ list, error: null, loading: false });
+    try { localStorage.setItem(CAT_KEY, JSON.stringify({ ...catCache(), [key]: { at: Date.now(), list } })); } catch { /* ignore */ }
+  } catch (e) {
+    setCat({ list: cur?.list ?? cached?.list ?? null, error: e instanceof Error ? e.message : 'Sökningen misslyckades', loading: false });
+  }
+}
+
+export function openMusic(key: CategoryKey): void {
+  musicCategory.set(key);
+  view.set('spotify');
 }

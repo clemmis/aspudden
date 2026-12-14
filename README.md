@@ -76,6 +76,12 @@ worker/       optional Cloudflare Worker SL proxy (not deployed)
 
 The requested scopes are `user-read-playback-state`, `user-read-currently-playing`, `user-modify-playback-state`, `playlist-read-private` and `playlist-read-collaborative`, and nothing else. The app is a remote control for Connect devices and never plays audio on the frame. If you connected before the playlist scopes were added, press *Anslut igen* once.
 
+### Playlist categories and volume
+
+The Spotify card has nine category icons (Mysigt, Middag, Taylor Swift, Svenskt, Emo, Dans (EDM), Folk, Rock, Country). Tapping one opens the Spotify view on that category. The view also has *Mina*, which lists your own playlists. Each category's playlists come from Spotify's playlist search (`src/config/defaults.ts` → `MUSIC_CATEGORIES`; change a `query` to tune it). Since February 2026, development-mode apps get at most 10 results per search, so the app fetches two pages and caches them on the frame for 24 hours. The browse-categories endpoints were removed for these apps. Tapping a playlist plays it on the device that's already playing. If nothing is playing, it uses the speaker named below.
+
+Volume comes from the active device's `volume_percent`. The card shows it, and the Spotify view has −/+ buttons and a slider (`PUT /me/player/volume`). Devices that don't support remote volume show a note instead.
+
 ### Playlist quick buttons
 
 When nothing is playing, the Spotify card shows up to four playlists. Tapping one starts it on the speaker named in Settings → Spotify → *Högtalare för snabbknappar* (default `Living Room speaker`, matched case-insensitively against `/me/player/devices`). Pin favourites in Settings; with none pinned, the first four of `/me/playlists` are used.

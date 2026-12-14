@@ -21,6 +21,8 @@ const shots: [string, string, ((p: Page) => Promise<void>)?][] = [
   ['18-snabbknappar-dag', '?demo=true&mode=day&scenario=nodevice'],
   ['19-snabbknappar-morgon', '?demo=true&mode=morning&scenario=nodevice'],
   ['20-snabbknappar-kvall', '?demo=true&mode=evening&scenario=nodevice'],
+  ['21-spotify-kategorier', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: 'Spellistor: Mysigt' }).click(); }],
+  ['22-spotify-kategorier-kvall', '?demo=true&mode=evening', async (p) => { await p.getByRole('button', { name: 'Spellistor: Rock' }).click(); }],
 ];
 
 for (const [name, query, act] of shots) {

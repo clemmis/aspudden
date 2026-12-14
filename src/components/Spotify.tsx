@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Mode, Playback } from '../types';
 import { useStore } from '../state/store';
-import { loadPlaylists, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { loadPlaylists, openMusic, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { MUSIC_CATEGORIES } from '../config/defaults';
 import { prefs } from '../state/prefs';
 import { spotifyConn, spotifyError, progressAt } from '../services/spotify';
 import { now } from '../utils/clock';
-import { Glyph, I, Icon } from './Icons';
+import { CAT_ICON, Glyph, I, Icon } from './Icons';
 
 const LOGO = import.meta.env.BASE_URL + 'icons/spotify-icon.svg';
 
@@ -75,6 +76,23 @@ export function Controls({ p, extended }: { p: Playback; extended: boolean }) {
   );
 }
 
+/** Category icons on the home card; each opens the Spotify view on that category. */
+export function CategoryStrip() {
+  return (
+    <div class="cat-strip" onClick={(e) => e.stopPropagation()}>
+      {MUSIC_CATEGORIES.filter((c) => c.key !== 'mine').map((c) => (
+        <button key={c.key} class="cat-ico" aria-label={`Spellistor: ${c.label}`} title={c.label} onClick={() => openMusic(c.key)}>
+          <Icon node={CAT_ICON[c.key]} />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function volIcon(v: number | null) {
+  return v === 0 ? I.vol0 : v !== null && v < 50 ? I.vol1 : I.vol2;
+}
+
 /** Up to four playlist buttons that start playback on the configured speaker. */
 export function QuickPlaylists() {
   const st = useStore(playlists);
@@ -101,7 +119,7 @@ export function QuickPlaylists() {
   );
 }
 
-export function SpotifyQuiet({ p }: { p: Playback | null }) {
+export function SpotifyQuiet({ p, tiles = true }: { p: Playback | null; tiles?: boolean }) {
   const conn = useStore(spotifyConn);
   if (conn !== 'connected') {
     return (
@@ -115,7 +133,7 @@ export function SpotifyQuiet({ p }: { p: Playback | null }) {
     return (
       <div class="sp-quiet">
         Ingen musik spelas
-        <QuickPlaylists />
+        {tiles && <QuickPlaylists />}
       </div>
     );
   }
@@ -127,7 +145,7 @@ export function SpotifyQuiet({ p }: { p: Playback | null }) {
           <Glyph.play /> Fortsätt
         </button>
       )}
-      <QuickPlaylists />
+      {tiles && <QuickPlaylists />}
     </div>
   );
 }
@@ -159,8 +177,12 @@ export function Spotify({ mode }: { mode: Mode }) {
               {mode !== 'morning' && p!.deviceName && (
                 <div class="sp-device"><Icon node={I.speaker} />{p!.deviceName}</div>
               )}
+              {p!.volume !== null && (
+                <div class="sp-device" aria-label={`Volym ${p!.volume} procent`}><Icon node={volIcon(p!.volume)} />{p!.volume} %</div>
+              )}
             </div>
           </div>
+          {conn === 'connected' && <CategoryStrip />}
           <div class="sp-foot">
             <Progress p={p!} />
             <Controls p={p!} extended={extended && mode !== 'day'} />
@@ -168,7 +190,10 @@ export function Spotify({ mode }: { mode: Mode }) {
           </div>
         </>
       ) : (
-        <SpotifyQuiet p={p} />
+        <>
+          <SpotifyQuiet p={p} />
+          {conn === 'connected' && <CategoryStrip />}
+        </>
       )}
     </div>
   );
