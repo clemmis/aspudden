@@ -120,6 +120,20 @@ describe('disruption relevance', () => {
     expect(isRelevant(msg(1, 'x', { lines: [{ id: 17, designation: '17', transport_mode: 'METRO' }], stop_areas: [{ name: 'Slussen' }] }) as never, ASU)).toBe(false);
     expect(isRelevant(msg(1, 'Hissen', { stop_areas: [{ name: 'Aspudden' }] }) as never, ASU)).toBe(true);
   });
+  it('ignores delays that only concern the outbound direction (real SL message, 2026-12-14)', () => {
+    const real = { deviation_case_id: 1, version: 1, publish: { from: iso(-10), upto: iso(60) },
+      message_variants: [{ header: 'Försenad avgång mot Alvik', details: 'Försening på cirka 5 minuter för tunnelbanans gröna linje 18 från Odenplan kl 12:15.', language: 'sv' }],
+      scope: { lines: [G(18)], stop_areas: [{ name: 'Odenplan' }] } };
+    expect(isRelevant(real as never, BLB)).toBe(false);
+    const cityBound = { ...real, message_variants: [{ header: 'Försenad avgång mot Hagsätra', details: 'Försening från Alvik.', language: 'sv' }] };
+    expect(isRelevant(cityBound as never, BLB)).toBe(true);
+    const both = { ...real, message_variants: [{ header: 'Förseningar', details: 'Tåg mot Hässelby strand och mot Farsta strand är försenade.', language: 'sv' }] };
+    expect(isRelevant(both as never, BLB)).toBe(true);
+    const red = msg(2, 'Försenad avgång mot Norsborg', { lines: L13 });
+    expect(isRelevant(red as never, ASU)).toBe(false);
+    expect(isRelevant(msg(3, 'Försenad avgång mot Ropsten', { lines: L13 }) as never, ASU)).toBe(true);
+    expect(isRelevant(msg(4, 'Signalfel vid Slussen', { lines: L13 }) as never, ASU)).toBe(true); // no direction named
+  });
   it('green-line messages count for Blackeberg only between Blackeberg and T-Centralen', () => {
     expect(isRelevant(msg(1, 'x', { lines: [G(18)] }) as never, BLB)).toBe(true);
     expect(isRelevant(msg(1, 'x', { lines: [G(19)], stop_areas: [{ name: 'Alvik' }] }) as never, BLB)).toBe(true);

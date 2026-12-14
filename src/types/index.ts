@@ -90,6 +90,8 @@ export interface Playback {
   /** 0–100, null when the device doesn't report it */
   volume: number | null;
   supportsVolume: boolean;
+  /** spotify:playlist:… etc. when playing from a context */
+  contextUri: string | null;
   isPlaying: boolean;
   trackId: string | null;
   title: string | null;

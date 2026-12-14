@@ -4,7 +4,7 @@ import { hhmmToMin } from '../utils/time';
 import { createStore } from './store';
 
 export const PREFS_KEY = 'hemma.prefs';
-export const PREFS_VERSION = 1;
+export const PREFS_VERSION = 2;
 
 export type OverrideDuration = 'none' | '30' | '60' | 'next';
 
@@ -59,7 +59,7 @@ export function defaultPrefs(): Prefs {
     transport: {
       station: DEFAULT_STATION,
       directionCode: null,
-      count: 3,
+      count: 4,
       walkMin: null,
       marginMin: 2,
       proxyBase: '',
@@ -125,7 +125,8 @@ export function validatePrefs(raw: unknown): Prefs {
     transport: {
       station: pickStation(t),
       directionCode: numOrNull(t.directionCode, 1, 2, null),
-      count: num(t.count, 1, 8, d.transport.count),
+      // v1 defaulted to 3 departures; v2 shows 4 on the home card.
+      count: raw.v < 2 && t.count === 3 ? 4 : num(t.count, 1, 4, d.transport.count),
       walkMin: numOrNull(t.walkMin, 1, 60, null),
       marginMin: num(t.marginMin, 0, 15, d.transport.marginMin),
       proxyBase: typeof t.proxyBase === 'string' && (t.proxyBase === '' || /^https:\/\/[^\s]+$/.test(t.proxyBase)) ? t.proxyBase : '',

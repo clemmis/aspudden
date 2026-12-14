@@ -135,6 +135,7 @@ export function demoPlayback(now: number, s: Set<Scenario>, base: string, mode: 
     deviceId: 'demo-living-room',
     volume: 40,
     supportsVolume: true,
+    contextUri: null,
     isPlaying: !s.has('paused'),
     trackId: 'demo-track',
     title: s.has('longtitle') ? 'All Too Well (10 Minute Version) (Taylor\'s Version) (From The Vault)' : evening ? 'Riverside' : 'Holocene',

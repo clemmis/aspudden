@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Mode, Playback } from '../types';
 import { useStore } from '../state/store';
-import { loadPlaylists, nudgeVolume, pendingVolume, playbackP, playRandom, randomBusy, shownVolume, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { loadPlaylists, nudgeVolume, pendingVolume, playbackP, playRandom, randomBusy, shownVolume, startedFrom, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
 import { MUSIC_CATEGORIES } from '../config/defaults';
 import { prefs } from '../state/prefs';
 import { spotifyConn, spotifyError, progressAt } from '../services/spotify';
@@ -77,12 +77,13 @@ export function Controls({ p, extended }: { p: Playback; extended: boolean }) {
 }
 
 /** Category icons on the home card; each starts a random playlist from that category. The full list is in the Spotify view. */
-export function CategoryStrip() {
+export function CategoryStrip({ active }: { active?: string | null }) {
   const busy = useStore(randomBusy);
   return (
     <div class="cat-strip" onClick={(e) => e.stopPropagation()}>
       {MUSIC_CATEGORIES.filter((c) => c.key !== 'mine').map((c) => (
-        <button key={c.key} class={'cat-ico' + (busy === c.key ? ' busy' : '')} disabled={!!busy}
+        <button key={c.key} class={'cat-ico' + (busy === c.key ? ' busy' : '') + (active === c.key ? ' on' : '')} disabled={!!busy}
+          aria-pressed={active === c.key}
           aria-label={`Spela något ${c.key === 'taylor' ? 'med' : 'från'} ${c.label}`} title={c.label} onClick={() => playRandom(c.key)}>
           <Icon node={CAT_ICON[c.key]} />
         </button>
@@ -107,6 +108,30 @@ function HomeVolume({ p }: { p: Playback }) {
 
 export function volIcon(v: number | null) {
   return v === 0 ? I.vol0 : v !== null && v < 50 ? I.vol1 : I.vol2;
+}
+
+/** Brief "now playing" card after a category icon started something, so it's clear what was picked. */
+function StartedToast() {
+  const sf = useStore(startedFrom);
+  const [, tick] = useState(0);
+  const visible = !!sf && Date.now() - sf.at < 5000;
+  useEffect(() => {
+    if (!visible) return;
+    const id = setTimeout(() => tick((x) => x + 1), 5000 - (Date.now() - sf!.at) + 50);
+    return () => clearTimeout(id);
+  }, [sf?.at]);
+  if (!visible) return null;
+  const cat = MUSIC_CATEGORIES.find((c) => c.key === sf!.category)!;
+  return (
+    <div class="sp-toast" role="status" aria-live="polite" key={sf!.at}>
+      {sf!.tile.image ? <img src={sf!.tile.image} alt="" width={96} height={96} /> : <span class="sp-toast-ph"><Icon node={CAT_ICON[cat.key]} /></span>}
+      <div class="sp-toast-text">
+        <div class="sp-toast-k"><Icon node={CAT_ICON[cat.key]} />{cat.label} · slumpad spellista</div>
+        <div class="sp-toast-name">{sf!.tile.name}</div>
+        <div class="sp-toast-sub">Startar på {prefs.get().spotify.speaker}</div>
+      </div>
+    </div>
+  );
 }
 
 /** Up to four playlist buttons that start playback on the configured speaker. */
@@ -172,6 +197,8 @@ export function Spotify({ mode }: { mode: Mode }) {
   const err = useStore(spotifyError);
   const p = st.data;
   const hasTrack = conn === 'connected' && p && p.hasDevice && p.title;
+  const sf = useStore(startedFrom);
+  const from = sf && p?.contextUri === 'spotify:playlist:' + sf.tile.id ? sf : null;
   const extended = mode === 'evening' || mode === 'night' || mode === 'day';
 
   return (
@@ -190,13 +217,15 @@ export function Spotify({ mode }: { mode: Mode }) {
             <div class="sp-meta">
               <div class="sp-title">{p!.title}</div>
               <div class="sp-artist">{p!.artists}</div>
-              {mode !== 'morning' && p!.deviceName && (
+              {from ? (
+                <div class="sp-device sp-from"><Icon node={CAT_ICON[from.category]} />{from.tile.name}</div>
+              ) : mode !== 'morning' && p!.deviceName && (
                 <div class="sp-device"><Icon node={I.speaker} />{p!.deviceName}</div>
               )}
               {p!.volume !== null && <HomeVolume p={p!} />}
             </div>
           </div>
-          {conn === 'connected' && <CategoryStrip />}
+          {conn === 'connected' && <CategoryStrip active={from?.category} />}
           <div class="sp-foot">
             <Progress p={p!} />
             <Controls p={p!} extended={extended && mode !== 'day'} />
@@ -209,6 +238,7 @@ export function Spotify({ mode }: { mode: Mode }) {
           {conn === 'connected' && <CategoryStrip />}
         </>
       )}
+      <StartedToast />
     </div>
   );
 }

@@ -37,7 +37,24 @@ export function classify(text: string): { severity: Severity; affectsTraffic: bo
  *  - scoped to one of the station's lines and either line-wide or touching a station on the home–T-Centralen segment, or
  *  - scoped to the home site itself (station-level notices such as lifts).
  */
-export type RouteScope = Pick<StationProfile, 'lines' | 'segment' | 'siteId'>;
+export type RouteScope = Pick<StationProfile, 'lines' | 'segment' | 'siteId' | 'serves' | 'away'>;
+
+const lc = (s: string) => s.toLocaleLowerCase('sv-SE');
+const isLetter = (c: string | undefined) => !!c && /[a-zåäöéü0-9]/.test(c);
+function saysTowards(text: string, name: string): boolean {
+  const needle = 'mot ' + lc(name);
+  for (let i = text.indexOf(needle); i >= 0; i = text.indexOf(needle, i + 1)) {
+    if (!isLetter(text[i - 1]) && !isLetter(text[i + needle.length])) return true;
+  }
+  return false;
+}
+
+/** True when the message only names outbound destinations ("mot Alvik"), never a city-bound one. */
+export function outboundOnly(d: RawDeviation, route: RouteScope): boolean {
+  const text = lc((d.message_variants ?? []).map((v) => `${v?.header ?? ''} ${v?.details ?? ''}`).join(' '));
+  const away = [...route.away, ...route.segment.slice(0, -1)]; // the segment minus T-Centralen is behind a city-bound rider
+  return away.some((n) => saysTowards(text, n)) && !route.serves.some((n) => saysTowards(text, n));
+}
 
 export function isRelevant(d: RawDeviation, route: RouteScope): boolean {
   const lines = d.scope?.lines ?? [];
@@ -46,7 +63,7 @@ export function isRelevant(d: RawDeviation, route: RouteScope): boolean {
   const onLine = lines.some((l) => route.lines.some((n) => l?.id === n || l?.designation === String(n)) && (!l.transport_mode || l.transport_mode === 'METRO'));
   const onSegment = areas.some((a) => segment.has(norm(a?.name)) || a?.id === route.siteId);
   const atHome = areas.some((a) => norm(a?.name) === norm(route.segment[0]) || a?.id === route.siteId);
-  if (onLine) return areas.length === 0 || onSegment;
+  if (onLine) return (areas.length === 0 || onSegment) && !outboundOnly(d, route);
   if (lines.length === 0) return atHome;
   return false;
 }

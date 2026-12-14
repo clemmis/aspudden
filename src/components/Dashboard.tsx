@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useStore } from '../state/store';
 import { prefs } from '../state/prefs';
-import { DEMO, deviationsP, mode, nightAwake, view } from '../state/app';
+import { DEMO, mode, nightAwake, view } from '../state/app';
 import { Clock } from './Clock';
 import { ModeSelector } from './ModeSelector';
 import { Weather } from './Weather';
@@ -10,18 +10,12 @@ import { Spotify } from './Spotify';
 import { NightScreen } from './NightScreen';
 import { MetroView, SpotifyView, WeatherView } from './Views';
 import { Settings } from './Settings';
-import { minute } from '../utils/clock';
-import { trafficStatus } from '../services/deviations';
 
 export function Dashboard() {
   const m = useStore(mode);
   const awake = useStore(nightAwake);
   const v = useStore(view);
   const p = useStore(prefs);
-  const dev = useStore(deviationsP.state);
-  const t = useStore(minute);
-  const status = trafficStatus(dev.data, dev.updatedAt, t);
-  const hasAlert = status !== 'normal' && status !== 'unknown' && (dev.data ?? []).some((d) => d.active && d.affectsTraffic);
 
   // brief fade on mode change only (no gradient animation)
   const [fadeKey, setFadeKey] = useState(0);
@@ -38,7 +32,7 @@ export function Dashboard() {
         {idle && !v ? (
           <NightScreen />
         ) : (
-          <main class={'dash' + (hasAlert ? ' has-alert' : '')} data-mode={m} aria-hidden={v ? 'true' : undefined}
+          <main class="dash" data-mode={m} aria-hidden={v ? 'true' : undefined}
             style={v ? { visibility: 'hidden' } : undefined}>
             <div class="area-clock"><Clock /></div>
             <ModeSelector />

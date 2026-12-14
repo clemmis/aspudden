@@ -192,7 +192,7 @@ export function Settings() {
               <option value="2">Riktningskod 2</option>
             </select>
           </Row>
-          <Row label="Antal avgångar" id="s-cnt">{numIn(p.transport.count, (n) => set((x) => { x.transport.count = n ?? 3; }), 1, 4, 's-cnt')}</Row>
+          <Row label="Antal avgångar" id="s-cnt">{numIn(p.transport.count, (n) => set((x) => { x.transport.count = n ?? 4; }), 1, 4, 's-cnt')}</Row>
           <Row label="Gångtid till stationen (min, tomt = av)" id="s-walk">
             {numIn(p.transport.walkMin, (n) => set((x) => { x.transport.walkMin = n; }), 1, 60, 's-walk', true)}
           </Row>

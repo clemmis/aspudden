@@ -107,7 +107,7 @@ export function MetroView() {
           </div>
           {dep.data ? (
             dep.data.list.filter((d) => d.time >= t - 30_000).length ? (
-              <DepartureList list={dep.data.list} now={t} max={8} stale={depStale} />
+              <DepartureList list={dep.data.list} now={t} max={7} stale={depStale} />
             ) : (
               <div class="empty">{depStale ? 'Avgångar ej tillgängliga' : 'Inga kommande avgångar'}</div>
             )

@@ -38,10 +38,13 @@ test.describe('demo behaviour', () => {
     await expect(page.getByRole('button', { name: 'Spela', exact: true })).toBeVisible();
   });
 
-  test('disruption: banner shown and never together with Normal trafik', async ({ page }) => {
+  test('disruption: short status on the home card, details only in the metro view, never with Normal trafik', async ({ page }) => {
     await page.goto('?demo=true&mode=day&scenario=major');
-    await expect(page.locator('.alert')).toContainText('Begränsad trafik');
+    await expect(page.locator('.area-metro .status')).not.toContainText('Normal trafik');
+    await expect(page.locator('.area-metro .alert')).toHaveCount(0);
     await expect(page.getByText('Normal trafik')).toHaveCount(0);
+    await page.getByRole('button', { name: /Tunnelbana, visa/ }).click();
+    await expect(page.getByRole('dialog')).toContainText('Begränsad trafik');
   });
 
   test('no Nästa/Därefter labels and line 13 is terracotta', async ({ page }) => {
@@ -50,7 +53,7 @@ test.describe('demo behaviour', () => {
     await expect(page.locator('body')).not.toContainText('Därefter');
     const bg = await page.locator('.line-badge').first().evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(bg).toBe('rgb(185, 81, 60)');
-    await expect(page.locator('.dep')).toHaveCount(3);
+    await expect(page.locator('.dep')).toHaveCount(4);
     await expect(page.locator('.area-metro')).not.toContainText('Norsborg');
     await expect(page.locator('.area-metro')).not.toContainText('Liljeholmen');
   });
@@ -216,6 +219,8 @@ test('category icons start a random playlist; the card opens the full browser; h
   await expect(card.locator('.sp-vol-val')).toHaveText('50 %');
   await card.getByRole('button', { name: 'Spela något från Emo' }).click();
   await expect(card.locator('.sp-title')).toHaveText(/^Emo \d+$/);
+  await expect(card.locator('.sp-toast')).toContainText('Emo · slumpad spellista');
+  await expect(card.getByRole('button', { name: 'Spela något från Emo' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const first = await card.locator('.sp-title').textContent();
   await card.getByRole('button', { name: 'Spela något från Emo' }).click();

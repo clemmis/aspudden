@@ -39,6 +39,11 @@ export interface StationProfile {
   serves: string[];
   /** Stations from home up to T-Centralen, used to judge disruption relevance. */
   segment: string[];
+  /**
+   * Destinations in the other direction (beyond home, away from the city). A message about trains "mot" one of
+   * these, or "mot" a station on the segment, concerns outbound traffic only (e.g. "Försenad avgång mot Alvik").
+   */
+  away: string[];
 }
 
 const GREEN_SOUTH = [
@@ -54,6 +59,8 @@ export const STATIONS: Record<StationKey, StationProfile> = {
     key: 'aspudden', name: 'Aspudden', siteId: 9293, lines: [13], lineLabel: 'Röda linjen', badge: 'red',
     serves: ['T-Centralen', 'Östermalmstorg', 'Karlaplan', 'Gärdet', 'Ropsten'],
     segment: ['Aspudden', 'Liljeholmen', 'Hornstull', 'Zinkensdamm', 'Mariatorget', 'Slussen', 'Gamla stan', 'T-Centralen'],
+    away: ['Norsborg', 'Fruängen', 'Axelsberg', 'Örnsberg', 'Mälarhöjden', 'Bredäng', 'Sätra', 'Skärholmen', 'Vårberg', 'Vårby gård',
+      'Masmo', 'Fittja', 'Alby', 'Hallunda', 'Midsommarkransen', 'Telefonplan', 'Hägerstensåsen', 'Västertorp'],
   },
   // Verified 2026-12-14: {"id":9105,"name":"Blackeberg","abbreviation":"BLB"}; lines 17/18/19 METRO,
   // city-bound (Skarpnäck, Hagsätra, Farsta strand) = direction 2.
@@ -62,6 +69,7 @@ export const STATIONS: Record<StationKey, StationProfile> = {
     serves: GREEN_SOUTH,
     segment: ['Blackeberg', 'Islandstorget', 'Ängbyplan', 'Åkeshov', 'Brommaplan', 'Abrahamsberg', 'Stora mossen', 'Alvik',
       'Kristineberg', 'Thorildsplan', 'Fridhemsplan', 'S:t Eriksplan', 'Odenplan', 'Rådmansgatan', 'Hötorget', 'T-Centralen'],
+    away: ['Hässelby strand', 'Hässelby gård', 'Hässelby', 'Johannelund', 'Vällingby', 'Råcksta'],
   },
 };
 export const DEFAULT_STATION: StationKey = 'aspudden';

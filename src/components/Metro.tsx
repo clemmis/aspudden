@@ -72,13 +72,13 @@ export function AlertBanner({ d, onClick }: { d: Disruption; onClick: () => void
   );
 }
 
-export function Metro({ mode }: { mode: Mode }) {
-  const { dep, t, status, active, depStale } = useMetro();
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export function Metro(_props: { mode: Mode }) {
+  const { dep, t, status, depStale } = useMetro();
   const p = useStore(prefs).transport;
-  const max = mode === 'evening' || mode === 'night' ? Math.min(2, p.count) : p.count;
+  const max = Math.min(4, p.count);
   const list = dep.data?.list ?? [];
   const upcoming = list.filter((d) => d.time >= t - 30_000);
-  const top = active[0];
 
   let body;
   if (!dep.data) {
@@ -113,7 +113,6 @@ export function Metro({ mode }: { mode: Mode }) {
           )}
         </div>
       </div>
-      {top && <AlertBanner d={top} onClick={() => view.set('metro')} />}
       {body}
     </div>
   );

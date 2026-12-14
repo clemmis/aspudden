@@ -323,7 +323,7 @@ export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
     if (DEMO) {
       const t = now();
       playbackP.state.set({ ...playbackP.state.get(), data: {
-        ...spotify.normalizePlayback(null, t), hasDevice: true, deviceName: speaker, deviceId: 'demo-living-room', volume: 40, supportsVolume: true, isPlaying: true, trackId: 'demo-' + tile.id,
+        ...spotify.normalizePlayback(null, t), hasDevice: true, deviceName: speaker, deviceId: 'demo-living-room', volume: 40, supportsVolume: true, contextUri: 'spotify:playlist:' + tile.id, isPlaying: true, trackId: 'demo-' + tile.id,
         title: tile.name, artists: 'Spellista', album: tile.name, artSmall: tile.image, artLarge: tile.image, durationMs: 240_000,
       } });
       return;
@@ -379,6 +379,8 @@ spotify.spotifyConn.subscribe(() => {
 
 // ---------------- random playlist from a category (home card icons) ----------------
 export const randomBusy = createStore<CategoryKey | null>(null);
+/** The playlist a category icon last started, shown on the card while it plays. */
+export const startedFrom = createStore<{ tile: spotify.PlaylistTile; category: CategoryKey; at: number } | null>(null);
 const lastRandom: Partial<Record<CategoryKey, string>> = {};
 
 /** Picks a random playlist in the category (never the same one twice in a row) and starts it. */
@@ -394,6 +396,7 @@ export async function playRandom(key: CategoryKey, pick: (n: number) => number =
     const choice = pool[Math.min(pool.length - 1, Math.max(0, pick(pool.length)))];
     lastRandom[key] = choice.id;
     await quickPlay(choice);
+    if (!spotify.spotifyError.get()) startedFrom.set({ tile: choice, category: key, at: Date.now() });
   } finally {
     randomBusy.set(null);
   }

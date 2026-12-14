@@ -172,7 +172,7 @@ async function api(path: string, init: RequestInit = {}, signal?: AbortSignal, r
 interface RawImage { url: string; width?: number | null }
 export function normalizePlayback(j: Record<string, unknown> | null, sampledAt: number): Playback {
   const empty: Playback = {
-    hasDevice: false, deviceName: null, deviceId: null, volume: null, supportsVolume: false, isPlaying: false, trackId: null, title: null, artists: null, album: null,
+    hasDevice: false, deviceName: null, deviceId: null, volume: null, supportsVolume: false, contextUri: null, isPlaying: false, trackId: null, title: null, artists: null, album: null,
     artSmall: null, artLarge: null, progressMs: 0, durationMs: 0, shuffle: false, repeat: 'off', disallows: {}, sampledAt,
   };
   if (!j) return empty;
@@ -196,6 +196,7 @@ export function normalizePlayback(j: Record<string, unknown> | null, sampledAt: 
     deviceId: typeof device?.id === 'string' ? device.id : null,
     volume: typeof device?.volume_percent === 'number' ? Math.max(0, Math.min(100, Math.round(device.volume_percent))) : null,
     supportsVolume: device?.supports_volume !== false && typeof device?.volume_percent === 'number',
+    contextUri: typeof (j.context as { uri?: unknown } | null)?.uri === 'string' ? (j.context as { uri: string }).uri : null,
     isPlaying: j.is_playing === true,
     trackId: (item?.id as string) ?? null,
     title: (item?.name as string) ?? null,

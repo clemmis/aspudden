@@ -66,6 +66,12 @@ describe('preferences', () => {
   it('defaults to auto on first launch', () => {
     expect(loadPrefs(mem()).mode).toBe('auto');
   });
+  it('shows four departures by default and moves the old default of three to four', () => {
+    expect(defaultPrefs().transport.count).toBe(4);
+    expect(validatePrefs({ v: 1, transport: { count: 3 } }).transport.count).toBe(4);
+    expect(validatePrefs({ v: 1, transport: { count: 2 } }).transport.count).toBe(2);
+    expect(validatePrefs({ v: 2, transport: { count: 3 } }).transport.count).toBe(3);
+  });
   it('defaults to Aspudden and migrates older stored station names to a profile', () => {
     expect(defaultPrefs().transport.station).toBe('aspudden');
     expect(STATIONS.aspudden.siteId).toBe(9293);
@@ -80,7 +86,7 @@ describe('preferences', () => {
     expect(p.mode).toBe('auto');
     expect(p.schedule.morning).toBe('06:00');
     expect(p.schedule.day).toBe('10:00');
-    expect(p.transport.count).toBe(3);
+    expect(p.transport.count).toBe(4);
     expect(p.transport.proxyBase).toBe('');
     const s = mem(); s.setItem(PREFS_KEY, '{not json');
     expect(loadPrefs(s)).toEqual(defaultPrefs());
