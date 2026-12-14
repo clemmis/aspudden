@@ -10,7 +10,7 @@ const shots: [string, string, ((p: Page) => Promise<void>)?][] = [
   ['07-lagesvaljare', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: /Visningsläge/ }).click(); }],
   ['08-vader-detalj', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: /^Väder/ }).click(); }],
   ['09-tunnelbana-detalj', '?demo=true&mode=morning&scenario=minor', async (p) => { await p.getByRole('button', { name: /Tunnelbana, visa/ }).click(); }],
-  ['10-spotify-detalj', '?demo=true&mode=evening', async (p) => { await p.getByRole('button', { name: /Spotify, visa/ }).click(); }],
+  ['10-spotify-detalj', '?demo=true&mode=evening', async (p) => { await p.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } }); }],
   ['11-installd-avgang', '?demo=true&mode=morning&scenario=cancelled,walk'],
   ['12-inga-avgangar', '?demo=true&mode=day&scenario=nodepartures,paused'],
   ['13-gammal-data', '?demo=true&mode=day&scenario=stalemetro,nodevice'],
@@ -21,8 +21,8 @@ const shots: [string, string, ((p: Page) => Promise<void>)?][] = [
   ['18-snabbknappar-dag', '?demo=true&mode=day&scenario=nodevice'],
   ['19-snabbknappar-morgon', '?demo=true&mode=morning&scenario=nodevice'],
   ['20-snabbknappar-kvall', '?demo=true&mode=evening&scenario=nodevice'],
-  ['21-spotify-kategorier', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: 'Spellistor: Mysigt' }).click(); }],
-  ['22-spotify-kategorier-kvall', '?demo=true&mode=evening', async (p) => { await p.getByRole('button', { name: 'Spellistor: Rock' }).click(); }],
+  ['21-spotify-kategorier', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } }); await p.getByRole('tab', { name: 'Mysigt' }).click(); }],
+  ['22-spotify-kategorier-kvall', '?demo=true&mode=evening', async (p) => { await p.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } }); await p.getByRole('tab', { name: 'Rock' }).click(); }],
 ];
 
 for (const [name, query, act] of shots) {

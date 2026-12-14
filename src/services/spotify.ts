@@ -77,6 +77,8 @@ export async function beginLogin(): Promise<void> {
     code_challenge_method: 'S256',
     code_challenge: await challengeFor(verifier),
     state,
+    // Always show the consent screen, so a login made before new scopes were added really gets them.
+    show_dialog: 'true',
   });
   location.assign(ENDPOINTS.spotifyAuth + '?' + q.toString());
 }
@@ -157,7 +159,7 @@ async function api(path: string, init: RequestInit = {}, signal?: AbortSignal, r
     let msg = '';
     try { msg = String((await res.clone().json())?.error?.message ?? ''); } catch { /* ignore */ }
     // Token from a login made before a scope was added: only a new login helps.
-    if (/scope/i.test(msg)) throw new FatalError(RECONNECT_MSG);
+    if (/scope/i.test(msg)) throw new FatalError(`${RECONNECT_MSG} (${path.split('?')[0]})`);
     // Account not allow-listed, app quota restriction, or Premium required: not recoverable by retrying.
     if (/registered|quota|restricted|premium/i.test(msg) || init.method === undefined) {
       throw new FatalError('Spotify nekade åtkomst' + (msg ? ': ' + msg : ''));
@@ -240,9 +242,14 @@ export async function command(cmd: Command, arg?: number | boolean | string): Pr
 
 /** True when the stored login lacks a scope this version asks for (e.g. connected before playlists existed). */
 export function missingScopes(): boolean {
-  if (!tokens) return false;
-  const have = new Set(tokens.scope.split(/\s+/));
-  return SPOTIFY_SCOPES.some((s) => !have.has(s));
+  // Only judge when Spotify told us what it granted, and only on the scope playlists actually need.
+  if (!tokens || !tokens.scope.trim()) return false;
+  return !tokens.scope.split(/\s+/).includes('playlist-read-private');
+}
+
+/** Scopes granted to the stored login, for the diagnostics row in Settings. */
+export function grantedScopes(): string {
+  return tokens?.scope.trim() || '–';
 }
 
 export function disconnect(): void {

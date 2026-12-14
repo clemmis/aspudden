@@ -431,3 +431,15 @@ input, select { font: inherit; }
 .mb-name { font-size: 1rem; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .mb-tile:active img { filter: brightness(1.15); }
 .mb-tile.busy { opacity: 0.6; }
+
+.cat-ico.busy { background: var(--accent); color: var(--on-accent); }
+.sp-vol { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.vol-btn {
+  width: 2.5rem; height: 2.5rem; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  color: var(--text); background: var(--row-hi-bg); border: 1px solid var(--row-hi-border);
+}
+.vol-btn svg { width: 1.125rem; height: 1.125rem; }
+.vol-btn:active { background: rgba(196, 154, 108, 0.25); }
+.vol-btn:disabled { opacity: 0.4; }
+.sp-vol-val { display: inline-flex; align-items: center; gap: 0.375rem; min-width: 4.25rem; justify-content: center; font-size: 1rem; color: var(--text-2); }
+.sp-vol-val svg { width: 1rem; height: 1rem; }

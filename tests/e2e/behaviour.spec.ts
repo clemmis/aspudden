@@ -32,7 +32,7 @@ test.describe('demo behaviour', () => {
     await page.getByRole('button', { name: /Tunnelbana, visa/ }).click();
     await expect(page.getByRole('dialog')).toContainText('Pågående störningar');
     await page.getByRole('button', { name: /Tillbaka/ }).click();
-    await page.getByRole('button', { name: /Spotify, visa/ }).click();
+    await page.getByRole('button', { name: /Spotify, visa/ }).click({ position: { x: 20, y: 20 } });
     await expect(page.getByRole('dialog', { name: 'Spotify' })).toContainText('Holocene');
     await page.getByRole('button', { name: 'Pausa' }).click();
     await expect(page.getByRole('button', { name: 'Spela', exact: true })).toBeVisible();
@@ -204,18 +204,23 @@ test('recovers from a stale page whose script 404s (old deploy cached), never wh
   expect(page.url()).not.toContain('_r=');
 });
 
-test('category icons open the Spotify browser; picking a playlist keeps playing on the same speaker (demo)', async ({ page }) => {
+test('category icons start a random playlist; the card opens the full browser; home volume buttons (demo)', async ({ page }) => {
   await page.goto('?demo=true&mode=day');
   const card = page.locator('.area-spotify');
   await expect(card.locator('.cat-ico')).toHaveCount(9);
-  await expect(card).toContainText('40 %');
-  await card.getByRole('button', { name: 'Spellistor: Emo' }).click();
+  await expect(card.locator('.sp-vol-val')).toHaveText('40 %');
+  await card.getByRole('button', { name: 'Höj volymen' }).click();
+  await expect(card.locator('.sp-vol-val')).toHaveText('50 %');
+  await card.getByRole('button', { name: 'Spela något från Emo' }).click();
+  await expect(card.locator('.sp-title')).toHaveText(/^Emo \d+$/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const first = await card.locator('.sp-title').textContent();
+  await card.getByRole('button', { name: 'Spela något från Emo' }).click();
+  await expect(card.locator('.sp-title')).not.toHaveText(first!); // never the same one twice in a row
+  await card.click({ position: { x: 20, y: 20 } });
   const dlg = page.getByRole('dialog');
-  await expect(dlg.getByRole('tab', { name: 'Emo' })).toHaveAttribute('aria-selected', 'true');
   await dlg.getByRole('tab', { name: 'Middag' }).click();
   await dlg.getByRole('button', { name: 'Spela Middag 2' }).click();
   await expect(dlg.locator('.sv-title')).toHaveText('Middag 2');
   await expect(dlg).toContainText('Spelar på Living Room speaker');
-  await dlg.getByRole('button', { name: 'Höj volymen' }).click();
-  await expect(dlg.locator('.sv-vol-val')).toHaveText('50 %');
 });

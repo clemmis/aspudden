@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Mode, Playback } from '../types';
 import { useStore } from '../state/store';
-import { loadPlaylists, openMusic, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { loadPlaylists, playbackP, playRandom, randomBusy, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
 import { MUSIC_CATEGORIES } from '../config/defaults';
 import { prefs } from '../state/prefs';
 import { spotifyConn, spotifyError, progressAt } from '../services/spotify';
@@ -76,15 +76,31 @@ export function Controls({ p, extended }: { p: Playback; extended: boolean }) {
   );
 }
 
-/** Category icons on the home card; each opens the Spotify view on that category. */
+/** Category icons on the home card; each starts a random playlist from that category. The full list is in the Spotify view. */
 export function CategoryStrip() {
+  const busy = useStore(randomBusy);
   return (
     <div class="cat-strip" onClick={(e) => e.stopPropagation()}>
       {MUSIC_CATEGORIES.filter((c) => c.key !== 'mine').map((c) => (
-        <button key={c.key} class="cat-ico" aria-label={`Spellistor: ${c.label}`} title={c.label} onClick={() => openMusic(c.key)}>
+        <button key={c.key} class={'cat-ico' + (busy === c.key ? ' busy' : '')} disabled={!!busy}
+          aria-label={`Spela något ${c.key === 'taylor' ? 'med' : 'från'} ${c.label}`} title={c.label} onClick={() => playRandom(c.key)}>
           <Icon node={CAT_ICON[c.key]} />
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Compact − / + volume on the home card (10 % steps). */
+function HomeVolume({ p }: { p: Playback }) {
+  const v = p.volume ?? 0;
+  const step = (d: number) => (e: Event) => { e.stopPropagation(); spotifyCommand('volume', Math.max(0, Math.min(100, v + d))); };
+  if (!p.supportsVolume) return <div class="sp-device"><Icon node={volIcon(v)} />{v} %</div>;
+  return (
+    <div class="sp-vol" onClick={(e) => e.stopPropagation()}>
+      <button class="vol-btn" aria-label="Sänk volymen" disabled={v <= 0} onClick={step(-10)}><Icon node={I.minus} /></button>
+      <span class="sp-vol-val num" aria-label={`Volym ${v} procent`}><Icon node={volIcon(v)} />{v} %</span>
+      <button class="vol-btn" aria-label="Höj volymen" disabled={v >= 100} onClick={step(10)}><Icon node={I.plus} /></button>
     </div>
   );
 }
@@ -177,9 +193,7 @@ export function Spotify({ mode }: { mode: Mode }) {
               {mode !== 'morning' && p!.deviceName && (
                 <div class="sp-device"><Icon node={I.speaker} />{p!.deviceName}</div>
               )}
-              {p!.volume !== null && (
-                <div class="sp-device" aria-label={`Volym ${p!.volume} procent`}><Icon node={volIcon(p!.volume)} />{p!.volume} %</div>
-              )}
+              {p!.volume !== null && <HomeVolume p={p!} />}
             </div>
           </div>
           {conn === 'connected' && <CategoryStrip />}

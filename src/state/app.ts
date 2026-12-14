@@ -368,13 +368,31 @@ export async function loadCategory(key: CategoryKey, force = false): Promise<voi
   }
 }
 
-export function openMusic(key: CategoryKey): void {
-  musicCategory.set(key);
-  view.set('spotify');
-}
 
 // Drop playlist data and its errors whenever the Spotify login changes, so nothing stale outlives it.
 spotify.spotifyConn.subscribe(() => {
   playlists.set({ list: null, error: null, loadedAt: 0 });
   categoryLists.set({});
 });
+
+// ---------------- random playlist from a category (home card icons) ----------------
+export const randomBusy = createStore<CategoryKey | null>(null);
+const lastRandom: Partial<Record<CategoryKey, string>> = {};
+
+/** Picks a random playlist in the category (never the same one twice in a row) and starts it. */
+export async function playRandom(key: CategoryKey, pick: (n: number) => number = (n) => Math.floor(Math.random() * n)): Promise<void> {
+  if (randomBusy.get()) return;
+  randomBusy.set(key);
+  try {
+    await loadCategory(key);
+    const st = key === 'mine' ? { list: playlists.get().list, error: playlists.get().error } : categoryLists.get()[key];
+    const all = st?.list ?? [];
+    if (!all.length) { spotify.spotifyError.set(st?.error ?? 'Hittade inga spellistor i kategorin'); return; }
+    const pool = all.length > 1 ? all.filter((p) => p.id !== lastRandom[key]) : all;
+    const choice = pool[Math.min(pool.length - 1, Math.max(0, pick(pool.length)))];
+    lastRandom[key] = choice.id;
+    await quickPlay(choice);
+  } finally {
+    randomBusy.set(null);
+  }
+}
