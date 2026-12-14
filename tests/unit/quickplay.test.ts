@@ -168,3 +168,15 @@ describe('Liked Songs', () => {
     expect(bodies.at(-1)).toEqual({ uris: ['spotify:track:a', 'spotify:track:b'] });
   });
 });
+
+describe('song radio (approximation)', () => {
+  it('prefers a playlist named after the song, then the artist, then radio/mix wording', async () => {
+    const { rankRadio } = await import('../../src/services/spotify');
+    const t = (name: string) => ({ id: name.replace(/\W/g, '').padEnd(12, 'x'), name, image: null });
+    const list = [t('Chill vibes'), t('Bon Iver radio'), t('Holocene Radio'), t('Indie mix')];
+    expect(rankRadio(list, 'Holocene (Remastered)', 'Bon Iver')?.name).toBe('Holocene Radio');
+    expect(rankRadio([t('Chill vibes'), t('Bon Iver radio')], 'Holocene', 'Bon Iver')?.name).toBe('Bon Iver radio');
+    expect(rankRadio([t('Chill vibes')], 'Holocene', 'Bon Iver')?.name).toBe('Chill vibes');
+    expect(rankRadio([], 'Holocene', 'Bon Iver')).toBeNull();
+  });
+});

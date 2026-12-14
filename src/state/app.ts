@@ -408,7 +408,33 @@ spotify.spotifyConn.subscribe(() => {
 // ---------------- random playlist from a category (home card icons) ----------------
 export const randomBusy = createStore<CategoryKey | null>(null);
 /** The playlist a category icon last started, shown on the card while it plays. */
-export const startedFrom = createStore<{ tile: spotify.PlaylistTile; category: CategoryKey; at: number } | null>(null);
+export const startedFrom = createStore<{ tile: spotify.PlaylistTile; category: CategoryKey | 'radio'; basedOn?: string; at: number } | null>(null);
+export const radioBusy = createStore(false);
+
+/** "Starta radio" for the song that's playing (see spotify.startRadio for how close this gets to Spotify's radio). */
+export async function startRadioNow(): Promise<void> {
+  const p = playbackP.state.get().data;
+  if (radioBusy.get() || !p?.trackId || !p.title) return;
+  const artist = (p.artists ?? '').split(',')[0].trim();
+  radioBusy.set(true);
+  try {
+    let tile: spotify.PlaylistTile;
+    if (DEMO) {
+      tile = { id: 'demoRadio' + p.trackId.replace(/[^A-Za-z0-9]/g, '').padEnd(6, 'x'), name: `${p.title} Radio`, image: BASE + 'demo/cover.svg' };
+      playbackP.state.set({ ...playbackP.state.get(), data: { ...p, contextUri: spotify.tileUri(tile) } });
+    } else {
+      if (!p.deviceId) throw new Error('Ingen aktiv Spotify-enhet');
+      tile = await spotify.startRadio(p.trackId, p.title, artist, p.deviceId, spotify.progressAt(p, now()));
+      setTimeout(() => playbackP.refresh(), 800);
+    }
+    spotify.spotifyError.set(null);
+    startedFrom.set({ tile, category: 'radio', basedOn: p.title, at: Date.now() });
+  } catch (e) {
+    spotify.spotifyError.set(e instanceof Error ? e.message : 'Kunde inte starta radion');
+  } finally {
+    radioBusy.set(false);
+  }
+}
 const lastRandom: Partial<Record<CategoryKey, string>> = {};
 
 /** Picks a random playlist in the category (never the same one twice in a row) and starts it. */

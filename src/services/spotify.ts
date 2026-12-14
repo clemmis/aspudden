@@ -327,7 +327,7 @@ export async function playTileOn(t: PlaylistTile, speaker: string, activeDeviceI
   return playOn({ context_uri: tileUri(t) }, speaker, activeDeviceId);
 }
 
-type PlayBody = { context_uri: string } | { uris: string[] };
+type PlayBody = { context_uri: string; offset?: { uri: string }; position_ms?: number } | { uris: string[] };
 
 async function playOn(body: PlayBody, speaker: string, activeDeviceId: string | null): Promise<void> {
   if (activeDeviceId) {
@@ -424,4 +424,40 @@ export async function listDevices(): Promise<SpeakerOption[]> {
   const raw = ((await res.json()) as { devices?: (RawDevice & { type?: string; is_active?: boolean })[] }).devices ?? [];
   return raw.filter((d) => typeof d.name === 'string' && d.name.trim())
     .map((d) => ({ name: d.name!.trim(), type: d.type ?? '', active: d.is_active === true, restricted: d.is_restricted === true }));
+}
+
+/**
+ * "Radio" for the current song. Spotify's own song radio and /recommendations aren't available to personal-tier
+ * apps, so this finds a playlist other listeners built around the song (or artist) and starts it from the current
+ * song at the current position, so the music doesn't jump. If the song isn't in that playlist, the playlist starts
+ * from the top, shuffled.
+ */
+export function rankRadio(list: PlaylistTile[], title: string, artist: string): PlaylistTile | null {
+  const t = title.toLocaleLowerCase('sv-SE').replace(/\s*[([].*$/, '').trim(); // "Song (Remastered)" -> "song"
+  const a = artist.toLocaleLowerCase('sv-SE');
+  let best: PlaylistTile | null = null;
+  let bestScore = 0;
+  for (const p of list) {
+    const n = p.name.toLocaleLowerCase('sv-SE');
+    const score = (t && n.includes(t) ? 3 : 0) + (a && n.includes(a) ? 2 : 0) + (/radio|mix|inspired|similar|like/.test(n) ? 1 : 0);
+    if (score > bestScore) { best = p; bestScore = score; }
+  }
+  return best ?? list[0] ?? null;
+}
+
+export async function startRadio(trackId: string, title: string, artist: string, deviceId: string, positionMs: number): Promise<PlaylistTile> {
+  const short = title.replace(/\s*[([].*$/, '').trim() || title;
+  const found = await searchPlaylists([{ q: `${short} ${artist} radio` }, { q: `${short} ${artist}` }, { q: `${artist} radio` }]);
+  const pick = rankRadio(found, short, artist);
+  if (!pick) throw new FatalError('Hittade ingen radio för låten');
+  const ctx = tileUri(pick);
+  const fromSong = await startPlayback({ context_uri: ctx, offset: { uri: `spotify:track:${trackId}` }, position_ms: Math.max(0, Math.round(positionMs)) } as PlayBody, deviceId);
+  if (fromSong.ok || fromSong.status === 204) return pick;
+  const plain = await startPlayback({ context_uri: ctx }, deviceId);
+  if (!plain.ok && plain.status !== 204) {
+    if (plain.status === 404) throw new HttpError(404, 'Ingen aktiv Spotify-enhet');
+    throw new HttpError(plain.status, 'Kunde inte starta radion');
+  }
+  try { await api('/me/player/shuffle?state=true', { method: 'PUT' }); } catch { /* not essential */ }
+  return pick;
 }

@@ -499,3 +499,18 @@ input, select { font: inherit; }
 .mb-cover.liked { background: linear-gradient(135deg, #4B3F8F, #8E9AC4); }
 .mb-cover.liked svg { position: absolute; left: 50%; top: 50%; width: 38%; height: 38%; transform: translate(-50%, -50%); color: #fff; fill: #fff; }
 .mb-full { margin-top: 0.75rem; color: var(--amber); }
+
+/* Volume lives in the card header so it can never collide with the category icons */
+.sp-head-r { display: flex; align-items: center; gap: 0.75rem; }
+.sp-head .sp-vol { margin-top: 0; gap: 0.25rem; }
+.sp-head .vol-btn { width: 2.25rem; height: 2.25rem; }
+.sp-head .sp-vol-val { min-width: 3.75rem; }
+
+/* Start radio */
+.spotify .controls { position: relative; }
+.spotify .ctl.radio { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.ctl.radio { border: 1px solid var(--row-hi-border); }
+.ctl.radio.busy { background: var(--accent); color: var(--on-accent); }
+/* Evening/night cards also show shuffle and repeat: keep radio in the row instead of pinned to the edge */
+.dash[data-mode='evening'] .spotify .ctl.radio, .dash[data-mode='night'] .spotify .ctl.radio { position: static; transform: none; }
+.dash[data-mode='evening'] .spotify .controls, .dash[data-mode='night'] .spotify .controls { gap: 1rem; justify-content: space-between; }

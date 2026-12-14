@@ -277,3 +277,13 @@ test('stars add playlists to Favoriter; Liked Songs tab has a playable Liked Son
   // the starred playlist is now the first quick button on the home card
   await page.getByRole('button', { name: /Tillbaka/ }).click();
 });
+
+test('Starta radio continues from the current song and says so; volume sits in the header (demo)', async ({ page }) => {
+  await page.goto('?demo=true&mode=day');
+  const card = page.locator('.area-spotify');
+  await expect(card.locator('.sp-head .sp-vol')).toBeVisible();
+  await card.getByRole('button', { name: 'Starta radio utifrån låten' }).click();
+  await expect(card.locator('.sp-toast')).toContainText('Radio · utifrån Holocene');
+  await expect(card.locator('.sp-from')).toContainText('Holocene Radio');
+  await expect(card.locator('.sp-title')).toHaveText('Holocene');
+});

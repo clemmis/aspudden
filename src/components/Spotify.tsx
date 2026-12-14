@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Mode, Playback } from '../types';
 import { useStore } from '../state/store';
-import { loadPlaylists, nudgeVolume, pendingVolume, playbackP, playRandom, randomBusy, shownVolume, startedFrom, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { loadPlaylists, nudgeVolume, pendingVolume, playbackP, playRandom, radioBusy, randomBusy, shownVolume, startRadioNow, startedFrom, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
 import { MUSIC_CATEGORIES } from '../config/defaults';
 import { prefs } from '../state/prefs';
 import { spotifyConn, spotifyError, progressAt, tileUri } from '../services/spotify';
@@ -72,7 +72,18 @@ export function Controls({ p, extended }: { p: Playback; extended: boolean }) {
           <Icon node={p.repeat === 'track' ? I.repeat1 : I.repeat} />
         </button>
       )}
+      {p.trackId && p.artists && <RadioButton />}
     </div>
+  );
+}
+
+function RadioButton() {
+  const busy = useStore(radioBusy);
+  return (
+    <button class={'ctl small radio' + (busy ? ' busy' : '')} disabled={busy} aria-label="Starta radio utifrån låten" title="Starta radio"
+      onClick={(e) => { e.stopPropagation(); void startRadioNow(); }}>
+      <Icon node={I.radio} />
+    </button>
   );
 }
 
@@ -121,14 +132,16 @@ function StartedToast() {
     return () => clearTimeout(id);
   }, [sf?.at]);
   if (!visible) return null;
-  const cat = MUSIC_CATEGORIES.find((c) => c.key === sf!.category)!;
+  const radio = sf!.category === 'radio';
+  const icon = sf!.category === 'radio' ? I.radio : CAT_ICON[sf!.category];
+  const label = radio ? `Radio · utifrån ${sf!.basedOn ?? 'låten'}` : `${MUSIC_CATEGORIES.find((c) => c.key === sf!.category)!.label} · slumpad spellista`;
   return (
     <div class="sp-toast" role="status" aria-live="polite" key={sf!.at}>
-      {sf!.tile.image ? <img src={sf!.tile.image} alt="" width={96} height={96} /> : <span class="sp-toast-ph"><Icon node={CAT_ICON[cat.key]} /></span>}
+      {sf!.tile.image ? <img src={sf!.tile.image} alt="" width={96} height={96} /> : <span class="sp-toast-ph"><Icon node={icon} /></span>}
       <div class="sp-toast-text">
-        <div class="sp-toast-k"><Icon node={CAT_ICON[cat.key]} />{cat.label} · slumpad spellista</div>
+        <div class="sp-toast-k"><Icon node={icon} />{label}</div>
         <div class="sp-toast-name">{sf!.tile.name}</div>
-        <div class="sp-toast-sub">Startar på {prefs.get().spotify.speaker}</div>
+        <div class="sp-toast-sub">{radio ? 'Fortsätter från låten som spelas' : `Startar på ${prefs.get().spotify.speaker}`}</div>
       </div>
     </div>
   );
@@ -208,7 +221,10 @@ export function Spotify({ mode }: { mode: Mode }) {
       aria-label="Spotify, visa större spelare">
       <div class="sp-head">
         <div class="card-title">Spotify</div>
-        <SpotifyLogo />
+        <div class="sp-head-r">
+          {hasTrack && p!.volume !== null && <HomeVolume p={p!} />}
+          <SpotifyLogo />
+        </div>
       </div>
       {hasTrack ? (
         <>
@@ -218,14 +234,13 @@ export function Spotify({ mode }: { mode: Mode }) {
               <div class="sp-title">{p!.title}</div>
               <div class="sp-artist">{p!.artists}</div>
               {from ? (
-                <div class="sp-device sp-from"><Icon node={CAT_ICON[from.category]} />{from.tile.name}</div>
+                <div class="sp-device sp-from"><Icon node={from.category === 'radio' ? I.radio : CAT_ICON[from.category]} />{from.tile.name}</div>
               ) : mode !== 'morning' && p!.deviceName && (
                 <div class="sp-device"><Icon node={I.speaker} />{p!.deviceName}</div>
               )}
-              {p!.volume !== null && <HomeVolume p={p!} />}
             </div>
           </div>
-          {conn === 'connected' && <CategoryStrip active={from?.category} />}
+          {conn === 'connected' && <CategoryStrip active={from?.category === 'radio' ? null : from?.category} />}
           <div class="sp-foot">
             <Progress p={p!} />
             <Controls p={p!} extended={extended && mode !== 'day'} />
