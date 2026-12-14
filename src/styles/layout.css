@@ -50,16 +50,16 @@ input, select { font: inherit; }
   row-gap: 1.75rem;
 }
 .dash > * { min-width: 0; min-height: 0; }
-.area-clock { grid-column: 1; grid-row: 2; }
-/* Mode selector sits above the clock so the weather card gets the full right-hand height */
-.area-mode  { grid-column: 1; grid-row: 1; justify-self: start; align-self: start; position: relative; z-index: 5; }
+.area-clock { grid-column: 1; grid-row: 1 / 3; }
+/* Mode selector sits under the date (above the Spotify card), so the weather card gets the full right-hand height */
+.area-mode  { grid-column: 1; grid-row: 2; justify-self: start; align-self: end; position: relative; z-index: 5; }
 .area-weather { grid-column: 2; grid-row: 1 / 3; }
 .area-spotify { grid-column: 1; grid-row: 3; }
 .area-metro { grid-column: 2; grid-row: 3; }
 
 /* Morning: metro gets the most room */
 .dash[data-mode='morning'] { grid-template-rows: 3.5rem 12.5rem minmax(0, 1fr); row-gap: 1.5rem; padding-bottom: 2.75rem; }
-.dash[data-mode='morning'] .clock { padding-top: 0.5rem; }
+.dash[data-mode='morning'] .clock { padding-top: 0; }
 /* Evening: Spotify gets a wider column */
 .dash[data-mode='evening'], .dash[data-mode='night'] { grid-template-columns: 45fr 55fr; }
 /* Disruption: give the metro card extra height */
@@ -67,7 +67,7 @@ input, select { font: inherit; }
 .dash.has-alert .clock { padding-top: 0.5rem; }
 
 /* ---------------- Clock ---------------- */
-.clock { padding-top: 0.75rem; }
+.clock { padding-top: 0.25rem; }
 .clock-time {
   font-family: var(--font-clock);
   font-weight: 300;
