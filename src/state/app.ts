@@ -372,3 +372,9 @@ export function openMusic(key: CategoryKey): void {
   musicCategory.set(key);
   view.set('spotify');
 }
+
+// Drop playlist data and its errors whenever the Spotify login changes, so nothing stale outlives it.
+spotify.spotifyConn.subscribe(() => {
+  playlists.set({ list: null, error: null, loadedAt: 0 });
+  categoryLists.set({});
+});

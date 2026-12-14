@@ -16,6 +16,7 @@ const PKCE_KEY = 'hemma.spotify.pkce';
 interface Tokens { access: string; refresh: string; expiresAt: number; scope: string }
 
 export const spotifyConn = createStore<SpotifyConnection>('unconfigured');
+export const RECONNECT_MSG = 'Spotify behöver nya behörigheter för spellistor. Tryck Anslut igen under Inställningar → Spotify.';
 export const spotifyError = createStore<string | null>(null);
 
 let clientId = '';
@@ -115,6 +116,7 @@ export async function handleCallback(): Promise<void> {
   spotifyConn.set('connected');
 }
 
+
 async function refreshToken(): Promise<void> {
   if (refreshing) return refreshing;
   refreshing = (async () => {
@@ -154,6 +156,8 @@ async function api(path: string, init: RequestInit = {}, signal?: AbortSignal, r
   if (res.status === 403) {
     let msg = '';
     try { msg = String((await res.clone().json())?.error?.message ?? ''); } catch { /* ignore */ }
+    // Token from a login made before a scope was added: only a new login helps.
+    if (/scope/i.test(msg)) throw new FatalError(RECONNECT_MSG);
     // Account not allow-listed, app quota restriction, or Premium required: not recoverable by retrying.
     if (/registered|quota|restricted|premium/i.test(msg) || init.method === undefined) {
       throw new FatalError('Spotify nekade åtkomst' + (msg ? ': ' + msg : ''));
@@ -234,7 +238,15 @@ export async function command(cmd: Command, arg?: number | boolean | string): Pr
   }
 }
 
+/** True when the stored login lacks a scope this version asks for (e.g. connected before playlists existed). */
+export function missingScopes(): boolean {
+  if (!tokens) return false;
+  const have = new Set(tokens.scope.split(/\s+/));
+  return SPOTIFY_SCOPES.some((s) => !have.has(s));
+}
+
 export function disconnect(): void {
+  spotifyError.set(null);
   saveTokens(null);
   spotifyConn.set(clientId ? 'disconnected' : 'unconfigured');
 }

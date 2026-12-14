@@ -113,3 +113,16 @@ describe('switching music while something plays', () => {
     expect(urls).toEqual(['https://api.spotify.com/v1/me/player/play?device_id=kitchen']);
   });
 });
+
+describe('logins from before the playlist scopes', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('detects missing scopes and turns "Insufficient client scope" into a reconnect hint', async () => {
+    const { missingScopes, RECONNECT_MSG } = await import('../../src/services/spotify');
+    localStorage.setItem('hemma.spotify.tokens', JSON.stringify({ access: 'A', refresh: 'R', expiresAt: Date.now() + 3600_000,
+      scope: 'user-read-playback-state user-read-currently-playing user-modify-playback-state' }));
+    configureSpotify('abcdefghijklmnopqrstuvwxyz123456');
+    expect(missingScopes()).toBe(true);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { status: 403, message: 'Insufficient client scope' } }), { status: 403 })));
+    await expect(searchPlaylists('cozy')).rejects.toThrow(RECONNECT_MSG);
+  });
+});

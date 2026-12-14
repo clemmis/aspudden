@@ -5,7 +5,7 @@ import { APP_VERSION, MODE_LABEL, STATIONS, stationProfile, type StationKey } fr
 import { useStore } from '../state/store';
 import { defaultPrefs, prefs, updatePrefs, type OverrideDuration, type Prefs } from '../state/prefs';
 import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, changeStation, weatherP, playlists, loadPlaylists } from '../state/app';
-import { beginLogin, configureSpotify, disconnect, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
+import { beginLogin, configureSpotify, disconnect, missingScopes, RECONNECT_MSG, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
 import { fully } from '../services/brightness';
 import { formatTime } from '../utils/time';
 import { Overlay } from './Views';
@@ -217,6 +217,7 @@ export function Settings() {
               </>
             )}
           </div>
+          {conn === 'connected' && missingScopes() && spErr !== RECONNECT_MSG && <div class="sp-error">{RECONNECT_MSG}</div>}
           {spErr && <div class="sp-error">{spErr}</div>}
         </div>
 
