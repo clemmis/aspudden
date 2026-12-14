@@ -1,5 +1,5 @@
 import type { Departure, Departures } from '../types';
-import { ENDPOINTS, SERVES_TCENTRALEN } from '../config/defaults';
+import { ENDPOINTS } from '../config/defaults';
 import { parseLocalIso } from '../utils/time';
 import { getJson, HttpError } from './http';
 
@@ -17,46 +17,16 @@ export function slUrl(url: string, proxyBase: string): string {
 export const norm = (s: unknown): string =>
   typeof s === 'string' ? s.trim().toLocaleLowerCase('sv-SE').replace(/\s+/g, ' ') : '';
 
-// ---------------- Station discovery ----------------
-
-export interface SiteCandidate { id: number; name: string; note: string }
-
-/**
- * Picks the site for a station name from GET /v1/sites. Exact (case-insensitive) name matches only.
- * Several exact matches → ambiguous: we return all and let the user pick in settings rather than guess.
- */
-export function pickSite(raw: unknown, stationName: string): { site: SiteCandidate | null; candidates: SiteCandidate[] } {
-  const list = Array.isArray(raw) ? raw : [];
-  const want = norm(stationName);
-  const candidates: SiteCandidate[] = [];
-  for (const s of list) {
-    if (!s || typeof s !== 'object') continue;
-    const o = s as Record<string, unknown>;
-    if (norm(o.name) !== want || typeof o.id !== 'number') continue;
-    const areas = Array.isArray(o.stop_areas) ? (o.stop_areas as Record<string, unknown>[]) : [];
-    const types = areas.map((a) => String(a?.type ?? '')).filter(Boolean);
-    candidates.push({ id: o.id, name: String(o.name), note: types.join(', ') });
-  }
-  if (candidates.length === 1) return { site: candidates[0], candidates };
-  const metro = candidates.filter((c) => /METRO/i.test(c.note));
-  if (metro.length === 1) return { site: metro[0], candidates };
-  return { site: null, candidates };
-}
-
-export async function resolveSite(stationName: string, proxyBase: string, signal: AbortSignal) {
-  const raw = await getJson(slUrl(ENDPOINTS.sites, proxyBase), signal, 30_000);
-  return pickSite(raw, stationName);
-}
-
 // ---------------- Departures ----------------
 
 const GONE = new Set(['DEPARTED', 'PASSED', 'ASSUMEDDEPARTED', 'ABORTED', 'MISSING', 'REPLACED']);
-const servesSet = new Set(SERVES_TCENTRALEN.map(norm));
 
 export interface DepartureFilter {
-  line: number;
+  lines: number[];
   /** null = learn from data */
   directionCode: number | null;
+  /** destinations that prove the train passes T-Centralen */
+  serves: string[];
 }
 
 export interface RawDep {
@@ -71,10 +41,11 @@ export interface RawDep {
 }
 
 /** Direction code used by trains whose destination proves they pass T-Centralen. */
-export function learnDirection(deps: RawDep[], line: number): number | null {
+export function learnDirection(deps: RawDep[], lines: number[], serves: string[]): number | null {
+  const servesSet = new Set(serves.map(norm));
   const counts: Record<number, number> = {};
   for (const d of deps) {
-    if (!isLine(d, line) || typeof d.direction_code !== 'number') continue;
+    if (!isLine(d, lines) || typeof d.direction_code !== 'number') continue;
     if (servesSet.has(norm(d.destination))) counts[d.direction_code] = (counts[d.direction_code] || 0) + 1;
   }
   let best: number | null = null;
@@ -82,10 +53,10 @@ export function learnDirection(deps: RawDep[], line: number): number | null {
   return best;
 }
 
-function isLine(d: RawDep, line: number): boolean {
+function isLine(d: RawDep, lines: number[]): boolean {
   const mode = d.line?.transport_mode;
   if (mode && mode !== 'METRO') return false;
-  return d.line?.id === line || d.line?.designation === String(line);
+  return lines.some((l) => d.line?.id === l || d.line?.designation === String(l));
 }
 
 export function normalizeDepartures(
@@ -97,13 +68,14 @@ export function normalizeDepartures(
   const r = raw as { departures?: unknown; stop_deviations?: unknown };
   if (!r || !Array.isArray(r.departures)) throw new Error('Ogiltigt avgångssvar');
   const deps = r.departures as RawDep[];
-  const learned = learnDirection(deps, f.line);
+  const servesSet = new Set(f.serves.map(norm));
+  const learned = learnDirection(deps, f.lines, f.serves);
   const dir = f.directionCode ?? learned;
 
   const list: Departure[] = [];
   let shortTurns = 0;
   for (const d of deps) {
-    if (!isLine(d, f.line)) continue;
+    if (!isLine(d, f.lines)) continue;
     if (dir !== null && d.direction_code !== dir) continue; // excludes Norsborg/Fruängen-bound trains
     const state = String(d.state ?? '').toUpperCase();
     const jstate = String(d.journey?.state ?? '').toUpperCase();
@@ -122,7 +94,7 @@ export function normalizeDepartures(
     const skipped = state === 'NOTCALLED';
     list.push({
       id: String(d.journey?.id ?? '') + '@' + scheduled,
-      line: d.line?.designation ?? String(f.line),
+      line: d.line?.designation ?? String(d.line?.id ?? ''),
       destination: String(d.destination),
       time,
       scheduled,

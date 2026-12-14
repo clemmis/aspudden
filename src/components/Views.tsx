@@ -11,6 +11,7 @@ import { weatherP } from '../state/app';
 import { DepartureList, StatusLabel, useMetro } from './Metro';
 import { Controls, Progress, SpotifyLogo, SpotifyQuiet } from './Spotify';
 import { I, Icon, WxIcon } from './Icons';
+import { stationProfile } from '../config/defaults';
 
 export function Overlay({ title, meta, children, scroll = true }: { title: string; meta?: ComponentChildren; children: ComponentChildren; scroll?: boolean }) {
   useEffect(() => {
@@ -85,6 +86,7 @@ export function WeatherView() {
 export function MetroView() {
   const { dep, dev, t, status, depStale } = useMetro();
   const p = useStore(prefs).transport;
+  const prof = stationProfile(p.station);
   const all = dev.data ?? [];
   const active = all.filter((d) => d.active);
   const planned = all.filter((d) => !d.active && d.from !== null && d.from > t);
@@ -95,7 +97,7 @@ export function MetroView() {
     </span>
   );
   return (
-    <Overlay title={`Tunnelbana · ${p.stationName} → T-Centralen`} meta={meta} scroll={false}>
+    <Overlay title={`Tunnelbana · ${prof.name} → T-Centralen`} meta={meta} scroll={false}>
       <div class="mv">
         <div class="mv-col">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -121,7 +123,7 @@ export function MetroView() {
             {dev.data === null ? (
               <div class="note">Trafikstatus ej tillgänglig{dev.error ? ` (${dev.error})` : ''}.</div>
             ) : active.length === 0 ? (
-              <div class="note">Inga aktuella störningar för linje 13 mellan {p.stationName} och T-Centralen.</div>
+              <div class="note">Inga aktuella störningar för {prof.lineLabel.toLowerCase()} mellan {prof.name} och T-Centralen.</div>
             ) : (
               active.map((d) => (
                 <div class="msg" key={d.id}>

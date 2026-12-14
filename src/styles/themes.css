@@ -24,6 +24,7 @@
   --soft-sage: #8FA070;
   --amber: #C99A57;
   --terracotta: #A04A37;
+  --line-green: #4F6F44;
 }
 .app[data-mode='night'] .night-idle {
   --text: var(--muted-linen);

@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Mode, ModeChoice } from '../types';
-import { APP_VERSION, MODE_LABEL } from '../config/defaults';
+import { APP_VERSION, MODE_LABEL, STATIONS, stationProfile, type StationKey } from '../config/defaults';
 import { useStore } from '../state/store';
 import { defaultPrefs, prefs, updatePrefs, type OverrideDuration, type Prefs } from '../state/prefs';
-import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, siteCandidates, weatherP } from '../state/app';
+import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, changeStation, weatherP } from '../state/app';
 import { beginLogin, configureSpotify, disconnect, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
 import { fully } from '../services/brightness';
 import { formatTime } from '../utils/time';
@@ -44,7 +44,6 @@ export function Settings() {
   const choice = useStore(modeChoice);
   const conn = useStore(spotifyConn);
   const spErr = useStore(spotifyError);
-  const cands = useStore(siteCandidates);
   const isOffline = useStore(offline);
   const w = useStore(weatherP.state);
   const d = useStore(departuresP.state);
@@ -107,21 +106,13 @@ export function Settings() {
         <div class="set-group">
           <h3>Tunnelbana</h3>
           <Row label="Station" id="s-st">
-            <Field id="s-st" value={p.transport.stationName}
-              onCommit={(v) => set((x) => { x.transport.stationName = v.trim(); x.transport.siteId = null; })} />
+            <select id="s-st" value={p.transport.station} onChange={(e) => changeStation((e.currentTarget as HTMLSelectElement).value as StationKey)}>
+              {Object.values(STATIONS).map((s) => <option key={s.key} value={s.key}>{s.name} – {s.lineLabel}</option>)}
+            </select>
           </Row>
           <Row label="SL site-ID" id="s-site">
-            <span class="val num">{p.transport.siteId ?? 'Slås upp automatiskt'}</span>
+            <span id="s-site" class="val num">{stationProfile(p.transport.station).siteId} · linje {stationProfile(p.transport.station).lines.join(', ')}</span>
           </Row>
-          {cands.length > 1 && (
-            <Row label="Välj hållplats" id="s-cand">
-              <select id="s-cand" value={String(p.transport.siteId ?? '')} onChange={(e) => set((x) => { x.transport.siteId = Number((e.currentTarget as HTMLSelectElement).value); })}>
-                <option value="">–</option>
-                {cands.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.id}) {c.note}</option>)}
-              </select>
-            </Row>
-          )}
-          <Row label="Linje" id="s-line">{numIn(p.transport.line, (n) => set((x) => { x.transport.line = n ?? 13; }), 1, 999, 's-line')}</Row>
           <Row label="Riktning" id="s-dir">
             <select id="s-dir" value={String(p.transport.directionCode ?? '')} onChange={(e) => {
               const val = (e.currentTarget as HTMLSelectElement).value;

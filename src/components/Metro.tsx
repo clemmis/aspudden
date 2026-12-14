@@ -6,7 +6,7 @@ import { minute } from '../utils/clock';
 import { formatTime } from '../utils/time';
 import { countdown, firstCatchable } from '../services/transport';
 import { STATUS_TEXT, trafficStatus } from '../services/deviations';
-import { STALE } from '../config/defaults';
+import { STALE, stationProfile } from '../config/defaults';
 import { I, Icon } from './Icons';
 
 export function useMetro() {
@@ -36,7 +36,7 @@ export function DepartureRow({ d, now, first, catchable }: { d: Departure; now: 
   return (
     <div class={cls} role="listitem"
       aria-label={`Linje ${d.line} mot ${d.destination}, ${d.kind === 'cancelled' ? 'inställd' : d.kind === 'skipped' ? 'stannar ej' : cd.text}, avgår ${formatTime(d.time)}${d.realtime ? '' : ' enligt tidtabell'}`}>
-      <span class="line-badge num">{d.line}</span>
+      <span class={`line-badge num ${stationProfile(prefs.get().transport.station).badge}`}>{d.line}</span>
       <span class="dep-cd num">{d.kind === 'cancelled' ? 'Inställd' : d.kind === 'skipped' ? 'Stannar ej' : cd.text}</span>
       <span class="dep-dest">
         {d.destination}
@@ -102,7 +102,7 @@ export function Metro({ mode }: { mode: Mode }) {
       <div class="card-head">
         <div>
           <div class="card-title">Tunnelbana</div>
-          <div class="card-sub">{p.stationName} → T-Centralen</div>
+          <div class="card-sub">{stationProfile(p.station).name} → T-Centralen</div>
         </div>
         <div style={{ textAlign: 'right' }}>
           <StatusLabel status={status} />

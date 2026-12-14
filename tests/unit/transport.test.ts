@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { countdown, firstCatchable, learnDirection, normalizeDepartures, pickSite, slUrl } from '../../src/services/transport';
+import { countdown, firstCatchable, learnDirection, normalizeDepartures, slUrl } from '../../src/services/transport';
 import { classify, isRelevant, normalizeDeviations, trafficStatus } from '../../src/services/deviations';
 import { fromZoned } from '../../src/utils/time';
+import { STATIONS } from '../../src/config/defaults';
 
 const NOW = fromZoned(2026, 12, 13, 12, 0);
 const iso = (min: number) => {
@@ -14,7 +15,7 @@ const dep = (min: number, dest: string, dir: number, extra: Record<string, unkno
 });
 const meta = { siteId: 1, stationName: 'Aspudden' };
 const norm = (deps: unknown[], directionCode: number | null = null) =>
-  normalizeDepartures({ departures: deps }, { line: 13, directionCode }, NOW, meta);
+  normalizeDepartures({ departures: deps }, { lines: [13], directionCode, serves: STATIONS.aspudden.serves }, NOW, meta);
 
 describe('departure filtering', () => {
   it('keeps only city-bound trains that serve T-Centralen, sorted', () => {
@@ -29,7 +30,7 @@ describe('departure filtering', () => {
     expect(r.shortTurns).toBe(0);
   });
   it('learns the direction code from destinations instead of assuming one', () => {
-    expect(learnDirection([dep(1, 'Ropsten', 1), dep(2, 'Norsborg', 2)] as never, 13)).toBe(1);
+    expect(learnDirection([dep(1, 'Ropsten', 1), dep(2, 'Norsborg', 2)] as never, [13], STATIONS.aspudden.serves)).toBe(1);
     const r = norm([dep(4, 'Ropsten', 1), dep(5, 'Norsborg', 2)]);
     expect(r.list).toHaveLength(1);
   });
@@ -58,11 +59,25 @@ describe('departure filtering', () => {
     expect(r.list[0].time - r.list[0].scheduled).toBe(2 * 60_000);
   });
   it('rejects malformed responses instead of inventing data', () => {
-    expect(() => normalizeDepartures({ nope: 1 }, { line: 13, directionCode: null }, NOW, meta)).toThrow();
+    expect(() => normalizeDepartures({ nope: 1 }, { lines: [13], directionCode: null, serves: [] }, NOW, meta)).toThrow();
     expect(norm([{ destination: 'Ropsten' }]).list).toHaveLength(0);
   });
   it('an empty but valid response is an empty list, not an error', () => {
     expect(norm([]).list).toEqual([]);
+  });
+});
+
+describe('Blackeberg (green line)', () => {
+  const g = (min: number, dest: string, dir: number, line = 19) => dep(min, dest, dir, { line: G(line) });
+  const bnorm = (deps: unknown[]) =>
+    normalizeDepartures({ departures: deps }, { lines: BLB.lines, directionCode: null, serves: BLB.serves }, NOW, { siteId: BLB.siteId, stationName: BLB.name });
+  it('real Blackeberg shape (2026-12-14): city-bound lines 17/18/19 are direction 2, Hässelby/Vällingby direction 1', () => {
+    const r = bnorm([g(1, 'Hässelby strand', 1), g(2, 'Skarpnäck', 2, 17), g(4, 'Hagsätra', 2, 19), g(6, 'Vällingby', 1), g(8, 'Farsta strand', 2, 18), g(9, 'Ropsten', 2, 13)]);
+    expect(r.learnedDirection).toBe(2);
+    expect(r.list.map((d) => `${d.line} ${d.destination}`)).toEqual(['17 Skarpnäck', '19 Hagsätra', '18 Farsta strand']);
+  });
+  it('Blackeberg departures never pass the line-13 filter used for Aspudden', () => {
+    expect(norm([g(2, 'Skarpnäck', 2, 17)]).list).toHaveLength(0);
   });
 });
 
@@ -78,14 +93,7 @@ describe('countdown and walking time', () => {
   });
 });
 
-describe('station discovery', () => {
-  it('picks a single exact match, refuses to guess on ambiguity', () => {
-    expect(pickSite([{ id: 42, name: 'Aspudden' }, { id: 43, name: 'Aspuddens skola' }], 'aspudden').site?.id).toBe(42);
-    const amb = pickSite([{ id: 1, name: 'Aspudden' }, { id: 2, name: 'Aspudden' }], 'Aspudden');
-    expect(amb.site).toBeNull();
-    expect(amb.candidates).toHaveLength(2);
-    expect(pickSite([], 'Aspudden').site).toBeNull();
-  });
+describe('SL URLs', () => {
   it('rewrites SL URLs only when a proxy is configured', () => {
     expect(slUrl('https://transport.integration.sl.se/v1/sites/1/departures', '')).toContain('transport.integration.sl.se');
     expect(slUrl('https://deviations.integration.sl.se/v1/messages?line=13', 'https://p.example.dev/')).toBe('https://p.example.dev/sl/deviations/messages?line=13');
@@ -100,22 +108,32 @@ const msg = (id: number, header: string, scope: Record<string, unknown>, version
   scope,
 });
 const L13 = [{ id: 13, designation: '13', transport_mode: 'METRO' }];
+const ASU = STATIONS.aspudden;
+const BLB = STATIONS.blackeberg;
+const G = (id: number) => ({ id, designation: String(id), transport_mode: 'METRO' });
 
 describe('disruption relevance', () => {
   it('line 13 line-wide and on-segment messages are relevant; elsewhere on the line is not', () => {
-    expect(isRelevant(msg(1, 'x', { lines: L13 }) as never, 13, null)).toBe(true);
-    expect(isRelevant(msg(1, 'x', { lines: L13, stop_areas: [{ name: 'Slussen' }] }) as never, 13, null)).toBe(true);
-    expect(isRelevant(msg(1, 'x', { lines: L13, stop_areas: [{ name: 'Gärdet' }] }) as never, 13, null)).toBe(false);
-    expect(isRelevant(msg(1, 'x', { lines: [{ id: 17, designation: '17', transport_mode: 'METRO' }], stop_areas: [{ name: 'Slussen' }] }) as never, 13, null)).toBe(false);
-    expect(isRelevant(msg(1, 'Hissen', { stop_areas: [{ name: 'Aspudden' }] }) as never, 13, null)).toBe(true);
+    expect(isRelevant(msg(1, 'x', { lines: L13 }) as never, ASU)).toBe(true);
+    expect(isRelevant(msg(1, 'x', { lines: L13, stop_areas: [{ name: 'Slussen' }] }) as never, ASU)).toBe(true);
+    expect(isRelevant(msg(1, 'x', { lines: L13, stop_areas: [{ name: 'Gärdet' }] }) as never, ASU)).toBe(false);
+    expect(isRelevant(msg(1, 'x', { lines: [{ id: 17, designation: '17', transport_mode: 'METRO' }], stop_areas: [{ name: 'Slussen' }] }) as never, ASU)).toBe(false);
+    expect(isRelevant(msg(1, 'Hissen', { stop_areas: [{ name: 'Aspudden' }] }) as never, ASU)).toBe(true);
+  });
+  it('green-line messages count for Blackeberg only between Blackeberg and T-Centralen', () => {
+    expect(isRelevant(msg(1, 'x', { lines: [G(18)] }) as never, BLB)).toBe(true);
+    expect(isRelevant(msg(1, 'x', { lines: [G(19)], stop_areas: [{ name: 'Alvik' }] }) as never, BLB)).toBe(true);
+    expect(isRelevant(msg(1, 'x', { lines: [G(19)], stop_areas: [{ name: 'Hässelby gård' }] }) as never, BLB)).toBe(false);
+    expect(isRelevant(msg(1, 'x', { lines: L13 }) as never, BLB)).toBe(false);
+    expect(isRelevant(msg(1, 'Hissen', { stop_areas: [{ name: 'Blackeberg' }] }) as never, BLB)).toBe(true);
   });
   it('deduplicates by case id keeping the newest version', () => {
-    const out = normalizeDeviations([[msg(5, 'Gammal', { lines: L13 }, 1)], [msg(5, 'Ny text', { lines: L13 }, 3)]], 13, null, NOW);
+    const out = normalizeDeviations([[msg(5, 'Gammal', { lines: L13 }, 1)], [msg(5, 'Ny text', { lines: L13 }, 3)]], ASU, NOW);
     expect(out).toHaveLength(1);
     expect(out[0].header).toBe('Ny text');
   });
   it('separates active from planned', () => {
-    const out = normalizeDeviations([[msg(1, 'Nu', { lines: L13 }), msg(2, 'Sen', { lines: L13 }, 1, 600, 900)]], 13, null, NOW);
+    const out = normalizeDeviations([[msg(1, 'Nu', { lines: L13 }), msg(2, 'Sen', { lines: L13 }, 1, 600, 900)]], ASU, NOW);
     expect(out.find((d) => d.id === '1')!.active).toBe(true);
     expect(out.find((d) => d.id === '2')!.active).toBe(false);
   });
@@ -131,7 +149,7 @@ describe('disruption relevance', () => {
 });
 
 describe('traffic status', () => {
-  const minor = normalizeDeviations([[msg(1, 'Förseningar', { lines: L13 })]], 13, null, NOW);
+  const minor = normalizeDeviations([[msg(1, 'Förseningar', { lines: L13 })]], ASU, NOW);
   it('is unknown without a successful fresh check', () => {
     expect(trafficStatus(null, null, NOW)).toBe('unknown');
     expect(trafficStatus([], NOW - 4 * 60_000, NOW)).toBe('unknown');
@@ -141,7 +159,7 @@ describe('traffic status', () => {
   });
   it('never normal with an active relevant disruption; facility notices do not count', () => {
     expect(trafficStatus(minor, NOW, NOW)).toBe('minor');
-    const lift = normalizeDeviations([[msg(2, 'Hissen ur funktion', { stop_areas: [{ name: 'Aspudden' }] })]], 13, null, NOW);
+    const lift = normalizeDeviations([[msg(2, 'Hissen ur funktion', { stop_areas: [{ name: 'Aspudden' }] })]], ASU, NOW);
     expect(trafficStatus(lift, NOW, NOW)).toBe('normal');
   });
 });

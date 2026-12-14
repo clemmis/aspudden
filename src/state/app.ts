@@ -1,13 +1,13 @@
 import type { Departures, Disruption, Mode, ModeChoice, Playback, Weather } from '../types';
-import { POLL, STALE } from '../config/defaults';
+import { POLL, STALE, STATIONS, stationProfile, type StationKey } from '../config/defaults';
 import { createStore } from './store';
 import { initPrefs, prefs, updatePrefs } from './prefs';
 import { activeMode, overrideExpiry } from './modes';
 import { createPoller, emptyState, type Poller } from '../services/poller';
 import { FatalError } from '../services/http';
 import { fetchWeather, loadWeatherCache, normalizeWeather, saveWeatherCache } from '../services/weather';
-import { fetchDepartures, normalizeDepartures, resolveSite } from '../services/transport';
-import { fetchDeviations, normalizeDeviations } from '../services/deviations';
+import { fetchDepartures, normalizeDepartures } from '../services/transport';
+import { fetchDeviations, normalizeDeviations, resetDeviationCache } from '../services/deviations';
 import * as spotify from '../services/spotify';
 import { freezeTime, minute, now, startMinuteTicker } from '../utils/clock';
 import { minutesOfDay, sameLocalDay } from '../utils/time';
@@ -34,9 +34,24 @@ export let weatherP: Poller<Weather>;
 export let departuresP: Poller<Departures>;
 export let deviationsP: Poller<Disruption[]>;
 export let playbackP: Poller<Playback | null>;
-export const siteCandidates = createStore<{ id: number; name: string; note: string }[]>([]);
 
 const fail = (msg = 'Nätverksfel') => Promise.reject(new Error(msg));
+
+function demoDeps(at: number): Departures {
+  const a = STATIONS.aspudden;
+  return normalizeDepartures(demoDepartures(at, scenarios), { lines: a.lines, directionCode: null, serves: a.serves }, at, { siteId: DEMO_SITE_ID, stationName: a.name });
+}
+
+/** Switch the departure station: drop the old station's data so it never shows under the new name. */
+export function changeStation(key: StationKey): void {
+  if (prefs.get().transport.station === key) return;
+  updatePrefs((x) => { x.transport.station = key; x.transport.directionCode = null; });
+  resetDeviationCache();
+  departuresP?.state.set(emptyState<Departures>());
+  deviationsP?.state.set(emptyState<Disruption[]>());
+  departuresP?.refresh();
+  deviationsP?.refresh();
+}
 
 function makePollers() {
   const p = prefs.get();
@@ -68,25 +83,18 @@ function makePollers() {
       const t = prefs.get().transport;
       if (DEMO) {
         if (scenarios.has('stalemetro') || offlineDemo) return fail();
-        return normalizeDepartures(demoDepartures(now(), scenarios), { line: 13, directionCode: null }, now(), { siteId: DEMO_SITE_ID, stationName: 'Aspudden' });
+        return demoDeps(now());
       }
-      let siteId = t.siteId;
-      if (siteId === null) {
-        const r = await resolveSite(t.stationName, t.proxyBase, signal);
-        siteCandidates.set(r.candidates);
-        if (!r.site) throw new Error(r.candidates.length ? 'Flera hållplatser matchar – välj i inställningar' : 'Hållplatsen hittades inte');
-        siteId = r.site.id;
-        updatePrefs((x) => { x.transport.siteId = siteId; });
-      }
-      const raw = await fetchDepartures(siteId, t.proxyBase, signal);
-      return normalizeDepartures(raw, { line: t.line, directionCode: t.directionCode }, now(), { siteId, stationName: t.stationName });
+      const prof = stationProfile(t.station);
+      const raw = await fetchDepartures(prof.siteId, t.proxyBase, signal);
+      return normalizeDepartures(raw, { lines: prof.lines, directionCode: t.directionCode, serves: prof.serves }, now(), { siteId: prof.siteId, stationName: prof.name });
     },
     interval: () => POLL.departures,
     staleMs: STALE.departures,
     initial: DEMO && scenarios.has('stalemetro')
       ? {
           ...emptyState<Departures>(),
-          data: normalizeDepartures(demoDepartures(now() - 6 * 60_000, scenarios), { line: 13, directionCode: null }, now() - 6 * 60_000, { siteId: DEMO_SITE_ID, stationName: 'Aspudden' }),
+          data: demoDeps(now() - 6 * 60_000),
           updatedAt: now() - 6 * 60_000,
         }
       : undefined,
@@ -97,8 +105,8 @@ function makePollers() {
     name: 'deviations',
     fetch: (signal) => {
       const t = prefs.get().transport;
-      if (DEMO) return offlineDemo ? fail() : Promise.resolve(normalizeDeviations(demoDeviations(now(), scenarios), 13, DEMO_SITE_ID, now()));
-      return fetchDeviations(t.line, t.siteId, t.proxyBase, signal, now());
+      if (DEMO) return offlineDemo ? fail() : Promise.resolve(normalizeDeviations(demoDeviations(now(), scenarios), { ...STATIONS.aspudden, siteId: DEMO_SITE_ID }, now()));
+      return fetchDeviations(stationProfile(t.station), t.proxyBase, signal, now());
     },
     interval: () => POLL.deviations,
     staleMs: STALE.deviations,

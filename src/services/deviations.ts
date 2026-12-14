@@ -1,5 +1,5 @@
 import type { Disruption, Severity, TrafficStatus } from '../types';
-import { ENDPOINTS, ROUTE_SEGMENT, STALE } from '../config/defaults';
+import { ENDPOINTS, STALE, type StationProfile } from '../config/defaults';
 import { parseLocalIso } from '../utils/time';
 import { getJson } from './http';
 import { norm, slUrl } from './transport';
@@ -17,7 +17,6 @@ interface RawDeviation {
   };
 }
 
-const segment = new Set(ROUTE_SEGMENT.map(norm));
 
 const RE_FACILITY = /\b(hiss|hissen|hissar|rulltrappa|rulltrappan|rulltrappor|entré|entrén|uppgång|uppgången|ingång|toalett)/;
 const RE_SUSPENDED = /(trafiken är inställd|trafiken inställd|inställd trafik|inställda tåg|ingen trafik|trafiken är avstängd|trafikstopp|stopp i trafiken)/;
@@ -34,29 +33,32 @@ export function classify(text: string): { severity: Severity; affectsTraffic: bo
 }
 
 /**
- * Relevance for Aspudden → T-Centralen on line 13:
- *  - scoped to line 13 and either line-wide or touching a station on the Aspudden–T-Centralen segment, or
- *  - scoped to the Aspudden site itself (station-level notices such as lifts).
+ * Relevance for home → T-Centralen:
+ *  - scoped to one of the station's lines and either line-wide or touching a station on the home–T-Centralen segment, or
+ *  - scoped to the home site itself (station-level notices such as lifts).
  */
-export function isRelevant(d: RawDeviation, line: number, siteId: number | null): boolean {
+export type RouteScope = Pick<StationProfile, 'lines' | 'segment' | 'siteId'>;
+
+export function isRelevant(d: RawDeviation, route: RouteScope): boolean {
   const lines = d.scope?.lines ?? [];
   const areas = d.scope?.stop_areas ?? [];
-  const onLine = lines.some((l) => (l?.id === line || l?.designation === String(line)) && (!l.transport_mode || l.transport_mode === 'METRO'));
-  const onSegment = areas.some((a) => segment.has(norm(a?.name)) || (siteId !== null && a?.id === siteId));
-  const atHome = areas.some((a) => norm(a?.name) === norm(ROUTE_SEGMENT[0]) || (siteId !== null && a?.id === siteId));
+  const segment = new Set(route.segment.map(norm));
+  const onLine = lines.some((l) => route.lines.some((n) => l?.id === n || l?.designation === String(n)) && (!l.transport_mode || l.transport_mode === 'METRO'));
+  const onSegment = areas.some((a) => segment.has(norm(a?.name)) || a?.id === route.siteId);
+  const atHome = areas.some((a) => norm(a?.name) === norm(route.segment[0]) || a?.id === route.siteId);
   if (onLine) return areas.length === 0 || onSegment;
   if (lines.length === 0) return atHome;
   return false;
 }
 
-export function normalizeDeviations(lists: unknown[], line: number, siteId: number | null, now: number): Disruption[] {
+export function normalizeDeviations(lists: unknown[], route: RouteScope, now: number): Disruption[] {
   // Deduplicate on deviation_case_id, keeping the highest version.
   const byId = new Map<string, RawDeviation>();
   for (const raw of lists) {
     if (!Array.isArray(raw)) continue;
     for (const d of raw as RawDeviation[]) {
       if (!d || d.deviation_case_id === undefined) continue;
-      if (!isRelevant(d, line, siteId)) continue;
+      if (!isRelevant(d, route)) continue;
       const id = String(d.deviation_case_id);
       const prev = byId.get(id);
       if (!prev || (d.version ?? 0) > (prev.version ?? 0)) byId.set(id, d);
@@ -85,25 +87,28 @@ export function normalizeDeviations(lists: unknown[], line: number, siteId: numb
 let cycle = 0;
 let cachedSite: unknown = [];
 let cachedFuture: unknown = [];
+/** Call when the home station changes so cached station/planned results from the old station are not reused. */
+export function resetDeviationCache(): void { cycle = 0; cachedSite = []; cachedFuture = []; }
 
 /**
- * One poll = line 13 metro query every minute; station query and planned (future) query every 5th cycle.
+ * One poll = all-metro query every minute; station query and planned (future) query every 5th cycle.
  * Filters are combined client-side and deduplicated; we never assume one combined query returns everything.
  */
-export async function fetchDeviations(line: number, siteId: number | null, proxyBase: string, signal: AbortSignal, now: number): Promise<Disruption[]> {
+export async function fetchDeviations(route: RouteScope, proxyBase: string, signal: AbortSignal, now: number): Promise<Disruption[]> {
   const base = ENDPOINTS.deviations;
-  const lineQ = getJson(slUrl(`${base}?transport_mode=METRO&line=${line}`, proxyBase), signal);
+  // One query for all metro messages (a short list), filtered client-side by line; avoids one request per line.
+  const lineQ = getJson(slUrl(`${base}?transport_mode=METRO`, proxyBase), signal);
   const full = cycle % 5 === 0;
   cycle++;
   const [byLine, bySite, future] = await Promise.all([
     lineQ,
-    full && siteId !== null ? getJson(slUrl(`${base}?site=${siteId}`, proxyBase), signal) : Promise.resolve(cachedSite),
-    full ? getJson(slUrl(`${base}?future=true&transport_mode=METRO&line=${line}`, proxyBase), signal) : Promise.resolve(cachedFuture),
+    full ? getJson(slUrl(`${base}?site=${route.siteId}`, proxyBase), signal) : Promise.resolve(cachedSite),
+    full ? getJson(slUrl(`${base}?future=true&transport_mode=METRO`, proxyBase), signal) : Promise.resolve(cachedFuture),
   ]);
   if (!Array.isArray(byLine)) throw new Error('Ogiltigt störningssvar');
   cachedSite = bySite;
   cachedFuture = future;
-  return normalizeDeviations([byLine, bySite, future], line, siteId, now);
+  return normalizeDeviations([byLine, bySite, future], route, now);
 }
 
 /**

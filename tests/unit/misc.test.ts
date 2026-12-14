@@ -4,6 +4,7 @@ import { normalizePlayback, progressAt, base64url, challengeFor } from '../../sr
 import { defaultPrefs, loadPrefs, PREFS_KEY, savePrefs, validatePrefs } from '../../src/state/prefs';
 import { backoffDelay, createPoller } from '../../src/services/poller';
 import { demoWeather } from '../../src/mock/demo';
+import { STATIONS } from '../../src/config/defaults';
 
 describe('weather', () => {
   it('maps WMO codes to Swedish', () => {
@@ -65,10 +66,14 @@ describe('preferences', () => {
   it('defaults to auto on first launch', () => {
     expect(loadPrefs(mem()).mode).toBe('auto');
   });
-  it('uses the verified Aspudden site id by default and for older stored prefs without one', () => {
-    expect(defaultPrefs().transport.siteId).toBe(9293);
-    expect(validatePrefs({ v: 1, transport: { stationName: 'Aspudden', siteId: null } }).transport.siteId).toBe(9293);
-    expect(validatePrefs({ v: 1, transport: { stationName: 'Liljeholmen', siteId: null } }).transport.siteId).toBeNull();
+  it('defaults to Aspudden and migrates older stored station names to a profile', () => {
+    expect(defaultPrefs().transport.station).toBe('aspudden');
+    expect(STATIONS.aspudden.siteId).toBe(9293);
+    expect(STATIONS.blackeberg.siteId).toBe(9105);
+    expect(validatePrefs({ v: 1, transport: { stationName: 'Aspudden', siteId: null } }).transport.station).toBe('aspudden');
+    expect(validatePrefs({ v: 1, transport: { stationName: 'blackeberg ', siteId: null } }).transport.station).toBe('blackeberg');
+    expect(validatePrefs({ v: 1, transport: { station: 'blackeberg' } }).transport.station).toBe('blackeberg');
+    expect(validatePrefs({ v: 1, transport: { station: 'mars' } }).transport.station).toBe('aspudden');
   });
   it('repairs invalid fields individually and survives corrupt JSON', () => {
     const p = validatePrefs({ v: 1, mode: 'party', schedule: { morning: '25:00', day: '10:00' }, transport: { count: 99, proxyBase: 'http://evil' }, weather: { lat: 'x' } });

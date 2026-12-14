@@ -17,35 +17,59 @@ export const MODE_LABEL: Record<Mode | 'auto', string> = {
  * runtime from /v1/sites and cached in preferences (see services/transport.ts).
  * Coordinates: Aspudden T-bana entrance, approx. (WGS84). Verify in settings if needed.
  */
-export const DEFAULT_STATION = 'Aspudden';
-/**
- * Verified 2026-12-14 against GET /v1/sites: {"id":9293,"name":"Aspudden","abbreviation":"ASU",
- * "lat":59.30569,"lon":18.00219,"stop_areas":[2611,13071]}; /v1/sites/9293/departures returns line 13 METRO.
- * Used as the default so the frame never has to download the 1.3–1.6 MB site list. A different station name in
- * Settings still triggers a runtime lookup.
- */
-export const DEFAULT_SITE_ID = 9293;
 export const DEFAULT_LAT = 59.3057;
 export const DEFAULT_LON = 18.0022;
 
-/**
- * Stations on line 13 beyond (and including) T-Centralen in the Ropsten direction.
- * A city-bound departure is shown only if its destination is in this set, which proves it serves T-Centralen.
- * Short-turners (Liljeholmen, Slussen, Gamla stan, ...) are excluded and counted separately.
- */
-export const SERVES_TCENTRALEN = [
-  'T-Centralen', 'Östermalmstorg', 'Karlaplan', 'Gärdet', 'Ropsten',
+export type StationKey = 'aspudden' | 'blackeberg';
+
+export interface StationProfile {
+  key: StationKey;
+  name: string;
+  /** SL site id, verified against GET /v1/sites and /v1/sites/{id}/departures (see README). */
+  siteId: number;
+  /** Metro lines serving the station that run to T-Centralen. */
+  lines: number[];
+  lineLabel: string;
+  /** Badge colour class (muted red / muted green), themed in layout.css. */
+  badge: 'red' | 'green';
+  /**
+   * Destinations that prove a city-bound train passes T-Centralen. Anything else in the city-bound direction
+   * (short-turns) is excluded and counted, never presented as serving T-Centralen.
+   */
+  serves: string[];
+  /** Stations from home up to T-Centralen, used to judge disruption relevance. */
+  segment: string[];
+}
+
+const GREEN_SOUTH = [
+  'T-Centralen', 'Gamla stan', 'Slussen', 'Medborgarplatsen', 'Skanstull', 'Gullmarsplan',
+  'Skärmarbrink', 'Hammarbyhöjden', 'Björkhagen', 'Kärrtorp', 'Bagarmossen', 'Skarpnäck',
+  'Blåsut', 'Sandsborg', 'Skogskyrkogården', 'Tallkrogen', 'Gubbängen', 'Hökarängen', 'Farsta', 'Farsta strand',
+  'Globen', 'Enskede gård', 'Sockenplan', 'Svedmyra', 'Stureby', 'Bandhagen', 'Högdalen', 'Rågsved', 'Hagsätra',
 ];
 
-/** Stations from Aspudden up to T-Centralen; used to judge disruption relevance. */
-export const ROUTE_SEGMENT = [
-  'Aspudden', 'Liljeholmen', 'Hornstull', 'Zinkensdamm', 'Mariatorget', 'Slussen', 'Gamla stan', 'T-Centralen',
-];
-
-export const METRO_LINE = 13;
+export const STATIONS: Record<StationKey, StationProfile> = {
+  // Verified 2026-12-14: {"id":9293,"name":"Aspudden","abbreviation":"ASU"}; line 13 METRO, Ropsten = direction 1.
+  aspudden: {
+    key: 'aspudden', name: 'Aspudden', siteId: 9293, lines: [13], lineLabel: 'Röda linjen', badge: 'red',
+    serves: ['T-Centralen', 'Östermalmstorg', 'Karlaplan', 'Gärdet', 'Ropsten'],
+    segment: ['Aspudden', 'Liljeholmen', 'Hornstull', 'Zinkensdamm', 'Mariatorget', 'Slussen', 'Gamla stan', 'T-Centralen'],
+  },
+  // Verified 2026-12-14: {"id":9105,"name":"Blackeberg","abbreviation":"BLB"}; lines 17/18/19 METRO,
+  // city-bound (Skarpnäck, Hagsätra, Farsta strand) = direction 2.
+  blackeberg: {
+    key: 'blackeberg', name: 'Blackeberg', siteId: 9105, lines: [17, 18, 19], lineLabel: 'Gröna linjen', badge: 'green',
+    serves: GREEN_SOUTH,
+    segment: ['Blackeberg', 'Islandstorget', 'Ängbyplan', 'Åkeshov', 'Brommaplan', 'Abrahamsberg', 'Stora mossen', 'Alvik',
+      'Kristineberg', 'Thorildsplan', 'Fridhemsplan', 'S:t Eriksplan', 'Odenplan', 'Rådmansgatan', 'Hötorget', 'T-Centralen'],
+  },
+};
+export const DEFAULT_STATION: StationKey = 'aspudden';
+export function stationProfile(key: string): StationProfile {
+  return STATIONS[key as StationKey] ?? STATIONS[DEFAULT_STATION];
+}
 
 export const ENDPOINTS = {
-  sites: 'https://transport.integration.sl.se/v1/sites',
   departures: (siteId: number) => `https://transport.integration.sl.se/v1/sites/${siteId}/departures`,
   deviations: 'https://deviations.integration.sl.se/v1/messages',
   weather: 'https://api.open-meteo.com/v1/forecast',

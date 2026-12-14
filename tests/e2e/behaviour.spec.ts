@@ -97,6 +97,28 @@ test.describe('production path with stubbed providers', () => {
     expect(urls.some((u) => /\/v1\/sites(\?|$)/.test(u))).toBe(false); // no 1.6 MB site-list download
   });
 
+  test('switching station to Blackeberg pulls its city-bound green-line trains', async ({ page }) => {
+    const urls: string[] = [];
+    page.on('request', (r) => urls.push(r.url()));
+    await stubApis(page);
+    await page.goto('');
+    await expect(page.locator('.area-metro')).toContainText('Aspudden → T-Centralen');
+    await page.getByRole('button', { name: /Visningsläge/ }).click();
+    await page.getByRole('button', { name: 'Inställningar' }).click();
+    await page.locator('#s-st').selectOption('blackeberg');
+    await expect(page.locator('#s-site')).toContainText('9105');
+    await page.getByRole('button', { name: /Tillbaka/ }).click();
+    const metro = page.locator('.area-metro');
+    await expect(metro).toContainText('Blackeberg → T-Centralen');
+    await expect(metro).toContainText('Skarpnäck');
+    await expect(metro).not.toContainText('Hässelby');
+    await expect(metro).not.toContainText('Vällingby');
+    await expect(metro.locator('.line-badge.green').first()).toBeVisible();
+    expect(urls.some((u) => u.includes('/v1/sites/9105/departures'))).toBe(true);
+    await page.reload();
+    await expect(page.locator('.area-metro')).toContainText('Blackeberg → T-Centralen');
+  });
+
   test('settings persist across reloads', async ({ page }) => {
     await stubApis(page);
     await page.goto('');

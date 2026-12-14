@@ -1,5 +1,5 @@
 import type { Mode, ModeChoice } from '../types';
-import { DEFAULT_LAT, DEFAULT_LON, DEFAULT_SITE_ID, DEFAULT_STATION, METRO_LINE } from '../config/defaults';
+import { DEFAULT_LAT, DEFAULT_LON, DEFAULT_STATION, STATIONS, type StationKey } from '../config/defaults';
 import { hhmmToMin } from '../utils/time';
 import { createStore } from './store';
 
@@ -21,9 +21,7 @@ export interface Prefs {
   fullyBrightness: boolean;
   brightness: Record<Mode, number>; // percent
   transport: {
-    stationName: string;
-    siteId: number | null; // resolved from SL /v1/sites, never guessed
-    line: number;
+    station: StationKey; // verified profile in config/defaults.ts
     directionCode: number | null; // null = learn from destinations
     count: number;
     walkMin: number | null; // null = walking-time feature off
@@ -55,9 +53,7 @@ export function defaultPrefs(): Prefs {
     fullyBrightness: false,
     brightness: { morning: 70, day: 60, evening: 35, night: 12 },
     transport: {
-      stationName: DEFAULT_STATION,
-      siteId: DEFAULT_SITE_ID,
-      line: METRO_LINE,
+      station: DEFAULT_STATION,
       directionCode: null,
       count: 3,
       walkMin: null,
@@ -78,6 +74,14 @@ const numOrNull = (x: unknown, lo: number, hi: number, d: number | null) =>
 const str = (x: unknown, d: string, max = 200) => (typeof x === 'string' && x.length <= max ? x : d);
 const bool = (x: unknown, d: boolean) => (typeof x === 'boolean' ? x : d);
 const hhmm = (x: unknown, d: string) => (typeof x === 'string' && hhmmToMin(x) !== null ? x : d);
+
+/** Station key from stored prefs; older versions stored a free-text station name. */
+function pickStation(t: Record<string, unknown>): StationKey {
+  if (typeof t.station === 'string' && t.station in STATIONS) return t.station as StationKey;
+  const name = typeof t.stationName === 'string' ? t.stationName.trim().toLocaleLowerCase('sv-SE') : '';
+  const hit = (Object.keys(STATIONS) as StationKey[]).find((k) => STATIONS[k].name.toLocaleLowerCase('sv-SE') === name);
+  return hit ?? DEFAULT_STATION;
+}
 
 /** Validate untrusted stored data field by field; anything invalid falls back to its default. */
 export function validatePrefs(raw: unknown): Prefs {
@@ -115,10 +119,7 @@ export function validatePrefs(raw: unknown): Prefs {
       night: num(br.night, 1, 100, d.brightness.night),
     },
     transport: {
-      stationName: str(t.stationName, d.transport.stationName, 80),
-      siteId: numOrNull(t.siteId, 1, 99_999_999, null),
-      // (fixed up below: the default station always uses the verified id)
-      line: num(t.line, 1, 999, d.transport.line),
+      station: pickStation(t),
       directionCode: numOrNull(t.directionCode, 1, 2, null),
       count: num(t.count, 1, 8, d.transport.count),
       walkMin: numOrNull(t.walkMin, 1, 60, null),
@@ -137,9 +138,6 @@ export function validatePrefs(raw: unknown): Prefs {
     },
   };
   if (p.mode === 'auto') p.overrideUntil = null;
-  if (p.transport.siteId === null && p.transport.stationName.toLocaleLowerCase('sv-SE') === DEFAULT_STATION.toLocaleLowerCase('sv-SE')) {
-    p.transport.siteId = DEFAULT_SITE_ID;
-  }
   return p;
 }
 
