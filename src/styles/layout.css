@@ -568,3 +568,8 @@ input, select { font: inherit; }
 .area-mode .offline-pill { height: 2rem; padding: 0; }
 /* Equal outer margins: same space above and below, and left and right */
 .dash, .dash[data-mode='morning'], .dash.has-alert { padding: 2.625rem 3.5rem; }
+/* Evening/night weather: day columns plus a highlighted "I morgon" column and summary line */
+.wx-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.625rem; }
+.wx-right .wx-cols { flex: 1; min-height: 0; }
+.wx-col-tm { background: rgba(239, 227, 204, 0.08); border-radius: 0.875rem; padding-left: 0.5rem; padding-right: 0.5rem; }
+.wx-tm-line { font-size: 1.125rem; color: var(--text-2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

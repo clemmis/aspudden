@@ -56,37 +56,39 @@ export function Weather({ mode }: { mode: Mode }) {
         ))}
       </div>
     );
-  } else if (mode === 'day') {
+  } else {
+    // Day, evening and night share the four-day columns. Evening and night
+    // also mark tomorrow and add a line about it, since that's what matters then.
     const days = w.days.filter((d) => d.date + 86400_000 > t).slice(0, 4);
-    right = (
+    const late = mode !== 'day';
+    const tm = late ? tomorrowOf(w, t) : null;
+    const cols = (
       <div class="wx-cols">
-        {days.map((d, i) => (
-          <div class="wx-col" key={d.date}>
-            <div class="wx-col-label">{i === 0 && sameLocalDay(d.date, t) ? 'Idag' : weekdayShort(d.date)}</div>
-            <WxIcon kind={weatherIcon(d.code)} label={weatherText(d.code)} />
-            <div style={{ textAlign: 'center' }}>
-              <div class="wx-col-temp num">{fmtTemp(d.max)}</div>
-              <div class="wx-col-sub num">{fmtTemp(d.min)}</div>
+        {days.map((d, i) => {
+          const isTm = tm !== null && d.date === tm.date;
+          const label = i === 0 && sameLocalDay(d.date, t) ? 'Idag' : isTm ? 'I morgon' : weekdayShort(d.date);
+          return (
+            <div class={'wx-col' + (isTm ? ' wx-col-tm' : '')} key={d.date}>
+              <div class="wx-col-label">{label}</div>
+              <WxIcon kind={weatherIcon(d.code)} label={weatherText(d.code)} />
+              <div style={{ textAlign: 'center' }}>
+                <div class="wx-col-temp num">{fmtTemp(d.max)}</div>
+                <div class="wx-col-sub num">{fmtTemp(d.min)}</div>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     );
-  } else {
-    const tm = tomorrowOf(w, t);
     right = tm ? (
-      <div class="wx-tomorrow">
-        <div class="wx-tomorrow-head">
-          <WxIcon kind={weatherIcon(tm.code)} />
-          <span>I morgon · {weatherText(tm.code)}</span>
-        </div>
-        <div class="wx-minmax">
-          <div><span>Min</span><span class="num">{fmtTemp(tm.min)}</span></div>
-          <div><span>Max</span><span class="num">{fmtTemp(tm.max)}</span></div>
-          {tm.precipProb !== null && <div><span>Nederbörd</span><span class="num">{tm.precipProb} %</span></div>}
+      <div class="wx-right">
+        {cols}
+        <div class="wx-tm-line">
+          I morgon: {weatherText(tm.code).toLowerCase()}
+          {tm.precipProb !== null && <span class="num">, {tm.precipProb} % risk för nederbörd</span>}
         </div>
       </div>
-    ) : null;
+    ) : cols;
   }
 
   return (
