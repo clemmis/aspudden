@@ -6,7 +6,7 @@ import { Clock } from './Clock';
 import { ModeSelector } from './ModeSelector';
 import { Weather } from './Weather';
 import { Metro } from './Metro';
-import { Spotify } from './Spotify';
+import { MusicStrip, Spotify } from './Spotify';
 import { NightScreen } from './NightScreen';
 import { MetroView, SpotifyView, WeatherView } from './Views';
 import { Settings } from './Settings';
@@ -38,6 +38,7 @@ export function Dashboard() {
             <ModeSelector />
             <div class="area-weather"><Weather mode={m} /></div>
             <div class="area-spotify"><Spotify mode={m} /></div>
+            <div class="area-strip"><MusicStrip /></div>
             <div class="area-metro"><Metro mode={m} /></div>
           </main>
         )}

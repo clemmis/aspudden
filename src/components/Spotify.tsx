@@ -240,7 +240,6 @@ export function Spotify({ mode }: { mode: Mode }) {
               )}
             </div>
           </div>
-          {conn === 'connected' && <CategoryStrip active={from?.category === 'radio' ? null : from?.category} />}
           <div class="sp-foot">
             <Progress p={p!} />
             <Controls p={p!} extended={extended && mode !== 'day'} />
@@ -250,10 +249,23 @@ export function Spotify({ mode }: { mode: Mode }) {
       ) : (
         <>
           <SpotifyQuiet p={p} />
-          {conn === 'connected' && <CategoryStrip />}
         </>
       )}
       <StartedToast />
+    </div>
+  );
+}
+
+/** The category icons as their own slim card under the Spotify card. */
+export function MusicStrip() {
+  const conn = useStore(spotifyConn);
+  const p = useStore(playbackP.state).data;
+  const sf = useStore(startedFrom);
+  if (conn !== 'connected') return null;
+  const from = sf && sf.category !== 'radio' && p?.contextUri === tileUri(sf.tile) ? sf.category : null;
+  return (
+    <div class="card music-strip" aria-label="Spellistor">
+      <CategoryStrip active={from} />
     </div>
   );
 }

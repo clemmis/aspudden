@@ -530,3 +530,20 @@ input, select { font: inherit; }
 .wx-col-temp { font-size: 1.75rem; }
 .wx-col-sub { font-size: 1.0625rem; }
 .wx-minmax span:last-child { font-size: 2.25rem; }
+
+/* Category icons live in their own slim card under the Spotify card */
+.dash { grid-template-rows: 3.5rem 13.5rem minmax(0, 1fr) auto; }
+.dash[data-mode='morning'] { grid-template-rows: 3.5rem 12.5rem minmax(0, 1fr) auto; }
+.area-strip { grid-column: 1; grid-row: 4; }
+.area-strip:empty { display: none; }
+.area-metro { grid-row: 3 / 5; }
+.card.music-strip { height: auto; padding: 0.625rem 1rem; }
+.music-strip .cat-strip { margin-top: 0; padding-top: 0; }
+.music-strip .cat-ico { width: 2.625rem; height: 2.625rem; }
+.music-strip .cat-ico svg { width: 1.25rem; height: 1.25rem; }
+.dash { row-gap: 1.25rem; }
+/* Spotify card is shorter now that the icons have their own card */
+.sp-art { width: 7.25rem; height: 7.25rem; }
+.dash[data-mode='morning'] .sp-art { width: 6.25rem; height: 6.25rem; }
+.dash[data-mode='evening'] .sp-art, .dash[data-mode='night'] .sp-art { width: 7.75rem; height: 7.75rem; }
+.spotify .sp-foot { margin-top: auto; padding-top: 0.75rem; }

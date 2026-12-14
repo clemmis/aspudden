@@ -210,20 +210,21 @@ test('recovers from a stale page whose script 404s (old deploy cached), never wh
 test('category icons start a random playlist; the card opens the full browser; home volume buttons (demo)', async ({ page }) => {
   await page.goto('?demo=true&mode=day');
   const card = page.locator('.area-spotify');
-  await expect(card.locator('.cat-ico')).toHaveCount(10);
+  const strip = page.locator('.area-strip');
+  await expect(strip.locator('.cat-ico')).toHaveCount(10);
   await expect(card.locator('.sp-vol-val')).toHaveText('40 %');
   const up = card.getByRole('button', { name: 'Höj volymen' });
   await up.click(); await up.click(); await up.click();
   await expect(card.locator('.sp-vol-val')).toHaveText('55 %'); // rapid taps accumulate, never jump back
   await card.getByRole('button', { name: 'Sänk volymen' }).click();
   await expect(card.locator('.sp-vol-val')).toHaveText('50 %');
-  await card.getByRole('button', { name: 'Spela något från Emo' }).click();
+  await strip.getByRole('button', { name: 'Spela något från Emo' }).click();
   await expect(card.locator('.sp-title')).toHaveText(/^Emo \d+$/);
   await expect(card.locator('.sp-toast')).toContainText('Emo · slumpad spellista');
-  await expect(card.getByRole('button', { name: 'Spela något från Emo' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(strip.getByRole('button', { name: 'Spela något från Emo' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const first = await card.locator('.sp-title').textContent();
-  await card.getByRole('button', { name: 'Spela något från Emo' }).click();
+  await strip.getByRole('button', { name: 'Spela något från Emo' }).click();
   await expect(card.locator('.sp-title')).not.toHaveText(first!); // never the same one twice in a row
   await card.click({ position: { x: 20, y: 20 } });
   const dlg = page.getByRole('dialog');
