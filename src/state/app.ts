@@ -131,6 +131,8 @@ function makePollers() {
     interval: (d) => (d?.isPlaying ? POLL.spotifyPlaying : d?.hasDevice ? POLL.spotifyPaused : POLL.spotifyIdle),
     staleMs: STALE.playback,
     baseBackoffMs: 10_000,
+    // Once music is actually playing, an earlier "couldn't start" message is no longer true.
+    onSuccess: (d) => { if (d?.isPlaying && d.hasDevice) clearActionError(); },
   });
   void p;
 }
@@ -489,3 +491,16 @@ export function nudgeVolume(delta: number): void {
   if (cur === null) return;
   setVolume(cur + delta);
 }
+
+// ---------------- action errors ----------------
+// Messages from a tap (speaker not found, couldn't start…) describe that moment only: they clear when music plays
+// and fade on their own after 20 s. Login problems (reconnect needed) stay until they're fixed.
+let errTimer: ReturnType<typeof setTimeout> | undefined;
+function clearActionError(): void {
+  const e = spotify.spotifyError.get();
+  if (e && !e.startsWith(spotify.RECONNECT_MSG)) spotify.spotifyError.set(null);
+}
+spotify.spotifyError.subscribe((e) => {
+  clearTimeout(errTimer);
+  if (e && !e.startsWith(spotify.RECONNECT_MSG)) errTimer = setTimeout(clearActionError, 20_000);
+});
