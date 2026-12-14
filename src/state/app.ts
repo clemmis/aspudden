@@ -11,7 +11,7 @@ import { fetchDeviations, normalizeDeviations, resetDeviationCache } from '../se
 import * as spotify from '../services/spotify';
 import { freezeTime, minute, now, startMinuteTicker } from '../utils/clock';
 import { minutesOfDay, sameLocalDay } from '../utils/time';
-import { DEMO_SITE_ID, DEMO_TIME, demoDepartures, demoDeviations, demoPlayback, demoWeather, type Scenario } from '../mock/demo';
+import { DEMO_SITE_ID, DEMO_TIME, demoDepartures, demoDeviations, demoPlayback, demoPlaylists, demoWeather, type Scenario } from '../mock/demo';
 import { applyBrightness } from '../services/brightness';
 
 // ---------------- demo detection ----------------
@@ -280,4 +280,54 @@ export async function spotifyCommand(cmd: spotify.Command, arg?: number | boolea
     spotify.spotifyError.set(e instanceof Error ? e.message : 'Fel');
   }
   setTimeout(() => playbackP.refresh(), 600);
+}
+
+// ---------------- playlist quick buttons ----------------
+export interface PlaylistsState { list: spotify.PlaylistTile[] | null; error: string | null; loadedAt: number }
+export const playlists = createStore<PlaylistsState>({ list: null, error: null, loadedAt: 0 });
+export const quickBusy = createStore<string | null>(null);
+let playlistsLoading = false;
+
+/** Loads the user's playlists at most every 6 hours (or when forced from Settings). */
+export async function loadPlaylists(force = false): Promise<void> {
+  const st = playlists.get();
+  if (playlistsLoading || (!force && st.list && Date.now() - st.loadedAt < 6 * 3600_000)) return;
+  if (DEMO) { playlists.set({ list: demoPlaylists(BASE), error: null, loadedAt: Date.now() }); return; }
+  if (spotify.spotifyConn.get() !== 'connected') return;
+  playlistsLoading = true;
+  try {
+    playlists.set({ list: await spotify.fetchPlaylists(), error: null, loadedAt: Date.now() });
+  } catch (e) {
+    playlists.set({ ...st, error: e instanceof Error ? e.message : 'Kunde inte hämta spellistor', loadedAt: Date.now() });
+  } finally { playlistsLoading = false; }
+}
+
+/** Pinned favourites in their pinned order, else the first four playlists. */
+export function quickTiles(st: PlaylistsState, favorites: string[]): spotify.PlaylistTile[] {
+  const list = st.list ?? [];
+  const pinned = favorites.map((id) => list.find((p) => p.id === id)).filter((p): p is spotify.PlaylistTile => !!p);
+  return (pinned.length ? pinned : list).slice(0, 4);
+}
+
+export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
+  if (quickBusy.get()) return;
+  const speaker = prefs.get().spotify.speaker;
+  quickBusy.set(tile.id);
+  try {
+    if (DEMO) {
+      const t = now();
+      playbackP.state.set({ ...playbackP.state.get(), data: {
+        ...spotify.normalizePlayback(null, t), hasDevice: true, deviceName: speaker, isPlaying: true, trackId: 'demo-' + tile.id,
+        title: tile.name, artists: 'Spellista', album: tile.name, artSmall: tile.image, artLarge: tile.image, durationMs: 240_000,
+      } });
+      return;
+    }
+    await spotify.playPlaylistOn(tile.id, speaker);
+    spotify.spotifyError.set(null);
+    setTimeout(() => playbackP.refresh(), 800);
+  } catch (e) {
+    spotify.spotifyError.set(e instanceof Error ? e.message : 'Kunde inte starta spellistan');
+  } finally {
+    quickBusy.set(null);
+  }
 }

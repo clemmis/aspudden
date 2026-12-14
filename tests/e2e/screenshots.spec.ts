@@ -18,6 +18,9 @@ const shots: [string, string, ((p: Page) => Promise<void>)?][] = [
   ['15-vaderfel-ej-ansluten', '?demo=true&mode=evening&scenario=weatherfail,disconnected'],
   ['16-trafik-installd', '?demo=true&mode=evening&scenario=suspended'],
   ['17-installningar', '?demo=true&mode=day', async (p) => { await p.getByRole('button', { name: /Visningsläge/ }).click(); await p.getByRole('button', { name: 'Inställningar' }).click(); }],
+  ['18-snabbknappar-dag', '?demo=true&mode=day&scenario=nodevice'],
+  ['19-snabbknappar-morgon', '?demo=true&mode=morning&scenario=nodevice'],
+  ['20-snabbknappar-kvall', '?demo=true&mode=evening&scenario=nodevice'],
 ];
 
 for (const [name, query, act] of shots) {

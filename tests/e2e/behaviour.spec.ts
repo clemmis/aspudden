@@ -78,6 +78,16 @@ test.describe('demo behaviour', () => {
   });
 });
 
+test('playlist quick buttons start playback on the living room speaker (demo)', async ({ page }) => {
+  await page.goto('?demo=true&mode=day&scenario=nodevice');
+  const card = page.locator('.area-spotify');
+  await expect(card).toContainText('Spela på Living Room speaker');
+  await expect(card.locator('.quick-tile')).toHaveCount(4);
+  await card.getByRole('button', { name: 'Spela Middag på Living Room speaker' }).click();
+  await expect(card.locator('.sp-title')).toHaveText('Middag');
+  await expect(page.getByRole('dialog')).toHaveCount(0); // tapping a tile must not open the big player
+});
+
 test.describe('production path with stubbed providers', () => {
   // Pin Dag so these tests don't depend on the wall clock (after 22:30 the app is in night idle).
   test.beforeEach(async ({ page }) => {

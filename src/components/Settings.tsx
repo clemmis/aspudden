@@ -4,7 +4,7 @@ import type { Mode, ModeChoice } from '../types';
 import { APP_VERSION, MODE_LABEL, STATIONS, stationProfile, type StationKey } from '../config/defaults';
 import { useStore } from '../state/store';
 import { defaultPrefs, prefs, updatePrefs, type OverrideDuration, type Prefs } from '../state/prefs';
-import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, changeStation, weatherP } from '../state/app';
+import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, changeStation, weatherP, playlists, loadPlaylists } from '../state/app';
 import { beginLogin, configureSpotify, disconnect, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
 import { fully } from '../services/brightness';
 import { formatTime } from '../utils/time';
@@ -15,6 +15,36 @@ function Row({ label, children, id }: { label: string; children: ComponentChildr
 }
 
 const ago = (t: number | null) => (t ? formatTime(t) : '–');
+
+/** Pin up to four playlists for the quick buttons; none pinned = the first four. */
+function FavoritePicker({ favorites, onChange }: { favorites: string[]; onChange: (f: string[]) => void }) {
+  const st = useStore(playlists);
+  useEffect(() => { void loadPlaylists(); }, []);
+  const toggle = (id: string) => {
+    if (favorites.includes(id)) onChange(favorites.filter((x) => x !== id));
+    else if (favorites.length < 4) onChange([...favorites, id]);
+  };
+  return (
+    <div class="fav">
+      <div class="fav-head">
+        <span>Snabbknappar (max 4{favorites.length ? `, ${favorites.length} valda` : ', annars dina fyra första'})</span>
+        <button class="btn" onClick={() => loadPlaylists(true)}>Hämta spellistor</button>
+      </div>
+      {st.error && <div class="sp-error">{st.error}</div>}
+      <div class="fav-list">
+        {(st.list ?? []).map((pl) => {
+          const on = favorites.includes(pl.id);
+          return (
+            <label key={pl.id} class={'fav-item' + (on ? ' on' : '')}>
+              <input type="checkbox" checked={on} disabled={!on && favorites.length >= 4} onChange={() => toggle(pl.id)} />
+              {pl.name}
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Text/number field that keeps its own draft while focused and commits on blur or Enter.
@@ -170,6 +200,11 @@ export function Settings() {
           </Row>
           <Row label="Redirect URI" id="s-ru"><span class="val">{redirectUri()}</span></Row>
           <Row label="Aktiv enhet" id="s-dev"><span class="val">{s.data?.deviceName ?? '–'}</span></Row>
+          <Row label="Högtalare för snabbknappar" id="s-spk">
+            <Field id="s-spk" value={p.spotify.speaker} placeholder="Living Room speaker"
+              onCommit={(v) => set((x) => { x.spotify.speaker = v.trim() || 'Living Room speaker'; })} />
+          </Row>
+          {conn === 'connected' && <FavoritePicker favorites={p.spotify.favorites} onChange={(f) => set((x) => { x.spotify.favorites = f; })} />}
           <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
             {conn !== 'connected' ? (
               <button class="btn solid" disabled={!p.spotify.clientId || DEMO} onClick={() => beginLogin().catch((e) => spotifyError.set(String(e.message)))}>

@@ -246,3 +246,71 @@ export function fmtMs(ms: number): string {
   const s = Math.floor(ms / 1000);
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 }
+
+// ---------- Playlists and quick start on a named speaker ----------
+export interface PlaylistTile { id: string; name: string; image: string | null }
+
+const DEVICE_KEY = 'hemma.spotify.device'; // last seen id of the target speaker, keyed by name
+
+export function normalizePlaylists(j: unknown): PlaylistTile[] {
+  const items = (j as { items?: unknown[] } | null)?.items;
+  if (!Array.isArray(items)) throw new Error('Oväntat svar från Spotify');
+  const out: PlaylistTile[] = [];
+  for (const raw of items) {
+    const it = raw as { id?: unknown; name?: unknown; images?: RawImage[] | null } | null;
+    if (!it || typeof it.id !== 'string' || !/^[0-9A-Za-z]{10,40}$/.test(it.id) || typeof it.name !== 'string') continue;
+    const imgs = (it.images ?? []).slice().sort((a, b) => (a.width ?? 0) - (b.width ?? 0));
+    const img = imgs.find((i) => (i.width ?? 0) >= 150) ?? imgs[imgs.length - 1];
+    out.push({ id: it.id, name: it.name, image: img && /^https:\/\//.test(img.url) ? img.url : null });
+  }
+  return out;
+}
+
+export async function fetchPlaylists(signal?: AbortSignal): Promise<PlaylistTile[]> {
+  const res = await api('/me/playlists?limit=50', {}, signal);
+  if (res.status === 401 || res.status === 403) throw new FatalError('Anslut Spotify igen för att visa spellistor');
+  if (!res.ok) throw new HttpError(res.status, `Spotify HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
+  return normalizePlaylists(await res.json());
+}
+
+interface RawDevice { id?: string | null; name?: string; is_restricted?: boolean }
+const sameName = (a: string | undefined, b: string) => (a ?? '').trim().toLocaleLowerCase('sv-SE') === b.trim().toLocaleLowerCase('sv-SE');
+
+export function findDevice(devices: RawDevice[], name: string): RawDevice | null {
+  return devices.find((d) => sameName(d.name, name) && !!d.id) ?? null;
+}
+
+function cachedDeviceId(name: string): string | null {
+  try {
+    const c = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
+    return c && sameName(c.name, name) && typeof c.id === 'string' ? c.id : null;
+  } catch { return null; }
+}
+
+export const speakerMissing = (name: string) =>
+  `${name} syns inte för Spotify just nu. Välj högtalaren en gång i Spotify-appen på telefonen, sedan fungerar knapparna.`;
+
+/**
+ * Start a playlist on the named Spotify Connect / Cast speaker. Cast speakers often drop out of
+ * /me/player/devices when idle, so a previously seen device id is tried once before giving up.
+ */
+export async function playPlaylistOn(playlistId: string, speaker: string): Promise<void> {
+  const res = await api('/me/player/devices');
+  if (!res.ok) throw new HttpError(res.status, 'Kunde inte hämta Spotify-enheter');
+  const devices = ((await res.json()) as { devices?: RawDevice[] }).devices ?? [];
+  const dev = findDevice(devices, speaker);
+  if (dev?.is_restricted) throw new FatalError(`${speaker} kan inte styras via Spotify Web API`);
+  const id = dev?.id ?? cachedDeviceId(speaker);
+  if (!id) throw new FatalError(speakerMissing(speaker));
+  const play = await api(`/me/player/play?device_id=${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ context_uri: `spotify:playlist:${playlistId}` }),
+  });
+  if (play.status === 404) {
+    try { localStorage.removeItem(DEVICE_KEY); } catch { /* ignore */ }
+    throw new FatalError(speakerMissing(speaker));
+  }
+  if (!play.ok && play.status !== 204) throw new HttpError(play.status, 'Kunde inte starta spellistan');
+  try { localStorage.setItem(DEVICE_KEY, JSON.stringify({ name: speaker, id })); } catch { /* ignore */ }
+}

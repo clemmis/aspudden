@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { configureSpotify, findDevice, normalizePlaylists, playPlaylistOn } from '../../src/services/spotify';
+import { validatePrefs } from '../../src/state/prefs';
+
+const PL = '37i9dQZF1DXcBWIGoYBM5M';
+
+describe('playlists', () => {
+  it('normalizes /me/playlists, drops malformed items and non-https images', () => {
+    const out = normalizePlaylists({ items: [
+      { id: PL, name: 'Hits', images: [{ url: 'https://i.scdn.co/a', width: 640 }, { url: 'https://i.scdn.co/b', width: 300 }] },
+      { id: 'bad id!', name: 'x' }, null, { id: '1234567890ab', name: 'Utan bild', images: null },
+      { id: '1234567890cd', name: 'Http', images: [{ url: 'http://x/y', width: 300 }] },
+    ] });
+    expect(out).toEqual([
+      { id: PL, name: 'Hits', image: 'https://i.scdn.co/b' },
+      { id: '1234567890ab', name: 'Utan bild', image: null },
+      { id: '1234567890cd', name: 'Http', image: null },
+    ]);
+    expect(() => normalizePlaylists({})).toThrow();
+  });
+  it('finds the speaker by name, ignoring case and spaces', () => {
+    const devs = [{ id: 'a', name: 'Telefon' }, { id: 'b', name: 'Living Room Speaker ' }];
+    expect(findDevice(devs, 'living room speaker')?.id).toBe('b');
+    expect(findDevice(devs, 'Kök')).toBeNull();
+  });
+  it('validates speaker name and favourites in prefs', () => {
+    const p = validatePrefs({ v: 1, spotify: { speaker: '', favorites: [PL, PL, 'x', 5, '1234567890ab', '1234567890cd', '1234567890ef', '1234567890gh'] } });
+    expect(p.spotify.speaker).toBe('Living Room speaker');
+    expect(p.spotify.favorites).toEqual([PL, '1234567890ab', '1234567890cd', '1234567890ef']);
+  });
+});
+
+describe('start a playlist on the speaker', () => {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  let devices: unknown[] = [];
+  let playStatus = 204;
+  beforeEach(() => {
+    calls.length = 0; playStatus = 204;
+    localStorage.clear();
+    localStorage.setItem('hemma.spotify.tokens', JSON.stringify({ access: 'A', refresh: 'R', expiresAt: Date.now() + 3600_000, scope: '' }));
+    configureSpotify('abcdefghijklmnopqrstuvwxyz123456');
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      if (url.endsWith('/me/player/devices')) return new Response(JSON.stringify({ devices }), { status: 200 });
+      return new Response(null, { status: playStatus });
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('plays the playlist context on the named device', async () => {
+    devices = [{ id: 'phone', name: 'iPhone' }, { id: 'lr', name: 'Living Room speaker' }];
+    await playPlaylistOn(PL, 'Living Room speaker');
+    const play = calls[1];
+    expect(play.url).toBe('https://api.spotify.com/v1/me/player/play?device_id=lr');
+    expect(play.init?.method).toBe('PUT');
+    expect(JSON.parse(String(play.init?.body))).toEqual({ context_uri: `spotify:playlist:${PL}` });
+  });
+  it('never falls back to another device; explains how to wake the speaker', async () => {
+    devices = [{ id: 'phone', name: 'iPhone' }];
+    await expect(playPlaylistOn(PL, 'Living Room speaker')).rejects.toThrow(/syns inte för Spotify/);
+    expect(calls).toHaveLength(1);
+  });
+  it('tries the last known id once when the idle speaker is missing from the list', async () => {
+    devices = [{ id: 'lr', name: 'Living Room speaker' }];
+    await playPlaylistOn(PL, 'Living Room speaker');
+    devices = [];
+    calls.length = 0;
+    await playPlaylistOn(PL, 'Living Room speaker');
+    expect(calls[1].url).toContain('device_id=lr');
+    playStatus = 404;
+    await expect(playPlaylistOn(PL, 'Living Room speaker')).rejects.toThrow(/syns inte/);
+    calls.length = 0;
+    await expect(playPlaylistOn(PL, 'Living Room speaker')).rejects.toThrow(/syns inte/);
+    expect(calls).toHaveLength(1); // stale id was forgotten
+  });
+});

@@ -37,6 +37,10 @@ export interface Prefs {
   };
   spotify: {
     clientId: string;
+    /** Spotify Connect name of the speaker the quick buttons start playback on. */
+    speaker: string;
+    /** Pinned playlist ids for the quick buttons (max 4). Empty = the first four of the user's playlists. */
+    favorites: string[];
   };
 }
 
@@ -61,7 +65,7 @@ export function defaultPrefs(): Prefs {
       proxyBase: '',
     },
     weather: { name: 'Stockholm', lat: DEFAULT_LAT, lon: DEFAULT_LON, unit: 'C', refreshMin: 15 },
-    spotify: { clientId: (import.meta.env.VITE_SPOTIFY_CLIENT_ID as string | undefined) || '' },
+    spotify: { clientId: (import.meta.env.VITE_SPOTIFY_CLIENT_ID as string | undefined) || '', speaker: 'Living Room speaker', favorites: [] },
   };
 }
 
@@ -135,6 +139,10 @@ export function validatePrefs(raw: unknown): Prefs {
     },
     spotify: {
       clientId: typeof s.clientId === 'string' && /^[0-9a-zA-Z]{0,64}$/.test(s.clientId) ? (s.clientId || d.spotify.clientId) : d.spotify.clientId,
+      speaker: str(s.speaker, d.spotify.speaker, 80) || d.spotify.speaker,
+      favorites: Array.isArray(s.favorites)
+        ? [...new Set(s.favorites.filter((x): x is string => typeof x === 'string' && /^[0-9A-Za-z]{10,40}$/.test(x)))].slice(0, 4)
+        : [],
     },
   };
   if (p.mode === 'auto') p.overrideUntil = null;

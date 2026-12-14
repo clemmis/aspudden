@@ -1,3 +1,4 @@
+import type { PlaylistTile } from '../services/spotify';
 /*
  * DEMO DATA ONLY. Loaded exclusively when the URL contains ?demo=true. Nothing in here is ever used as a
  * production fallback. Times are relative to a frozen clock so screenshots are deterministic.
@@ -145,4 +146,9 @@ export function demoPlayback(now: number, s: Set<Scenario>, base: string, mode: 
     disallows: {},
     sampledAt: now,
   };
+}
+
+/** Demo playlist tiles (fictional names, local cover). */
+export function demoPlaylists(base: string): PlaylistTile[] {
+  return ['Söndagsmorgon', 'Middag', 'Fokus', 'Kvällslugnt', 'Fest'].map((name, i) => ({ id: 'demoPlaylist0' + i, name, image: base + 'demo/cover.svg' }));
 }

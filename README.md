@@ -74,7 +74,13 @@ worker/       optional Cloudflare Worker SL proxy (not deployed)
    - Type it into Settings → Spotify. The field commits on Enter or when you leave it.
 5. On the frame, go to Settings → Spotify → *Anslut Spotify*. You log in once and the app refreshes tokens on its own after that.
 
-The requested scopes are `user-read-playback-state`, `user-read-currently-playing` and `user-modify-playback-state`, and nothing else. The app is a remote control for an existing Connect device and never transfers playback to the frame.
+The requested scopes are `user-read-playback-state`, `user-read-currently-playing`, `user-modify-playback-state`, `playlist-read-private` and `playlist-read-collaborative`, and nothing else. The app is a remote control for Connect devices and never plays audio on the frame. If you connected before the playlist scopes were added, press *Anslut igen* once.
+
+### Playlist quick buttons
+
+When nothing is playing, the Spotify card shows up to four playlists. Tapping one starts it on the speaker named in Settings → Spotify → *Högtalare för snabbknappar* (default `Living Room speaker`, matched case-insensitively against `/me/player/devices`). Pin favourites in Settings; with none pinned, the first four of `/me/playlists` are used.
+
+Google Cast speakers often drop out of Spotify's device list when they've been idle, and Spotify has an open, intermittent bug where Cast devices don't show in Connect at all. The app therefore tries the speaker's last known device ID once. If that fails too, it says so and asks you to pick the speaker once in the Spotify app on your phone. It never starts playback on a different device instead.
 
 **Token storage risk.** The refresh token is stored in `localStorage` so the kiosk survives reloads unattended. Anyone with ADB or physical access to the WebView's storage can read it and control playback on your account with those three scopes. It cannot read your email, your library or your payment details. Tokens never appear in URLs, logs or the service-worker cache, and OAuth parameters are stripped from the URL after the callback. If that risk is unacceptable, the alternative is a small backend, for example a Worker with KV, that holds the refresh token and returns only short-lived access tokens to an origin-locked page. That isn't built, because it adds hosting and secrets for limited gain on a home device.
 

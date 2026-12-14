@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Mode, Playback } from '../types';
 import { useStore } from '../state/store';
-import { playbackP, spotifyCommand, view } from '../state/app';
+import { loadPlaylists, playbackP, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
+import { prefs } from '../state/prefs';
 import { spotifyConn, spotifyError, progressAt } from '../services/spotify';
 import { now } from '../utils/clock';
 import { Glyph, I, Icon } from './Icons';
@@ -74,6 +75,32 @@ export function Controls({ p, extended }: { p: Playback; extended: boolean }) {
   );
 }
 
+/** Up to four playlist buttons that start playback on the configured speaker. */
+export function QuickPlaylists() {
+  const st = useStore(playlists);
+  const sp = useStore(prefs).spotify;
+  const busy = useStore(quickBusy);
+  const err = useStore(spotifyError);
+  useEffect(() => { void loadPlaylists(); }, []);
+  const tiles = quickTiles(st, sp.favorites);
+  if (!tiles.length) return st.error ? <small>{st.error}</small> : null;
+  return (
+    <div class="quick" onClick={(e) => e.stopPropagation()}>
+      <div class="quick-head"><Icon node={I.speaker} />Spela på {sp.speaker}</div>
+      <div class="quick-grid">
+        {tiles.map((t) => (
+          <button key={t.id} class={'quick-tile' + (busy === t.id ? ' busy' : '')} disabled={!!busy}
+            aria-label={`Spela ${t.name} på ${sp.speaker}`} onClick={() => quickPlay(t)}>
+            {t.image ? <img src={t.image} alt="" width={64} height={64} decoding="async" /> : <span class="quick-ph"><Glyph.play /></span>}
+            <span class="quick-name">{t.name}</span>
+          </button>
+        ))}
+      </div>
+      {err && <div class="sp-error">{err}</div>}
+    </div>
+  );
+}
+
 export function SpotifyQuiet({ p }: { p: Playback | null }) {
   const conn = useStore(spotifyConn);
   if (conn !== 'connected') {
@@ -87,8 +114,8 @@ export function SpotifyQuiet({ p }: { p: Playback | null }) {
   if (!p || !p.hasDevice) {
     return (
       <div class="sp-quiet">
-        Ingen aktiv Spotify-enhet
-        <small>Starta Spotify på telefonen, datorn eller högtalaren.</small>
+        Ingen musik spelas
+        <QuickPlaylists />
       </div>
     );
   }
@@ -100,6 +127,7 @@ export function SpotifyQuiet({ p }: { p: Playback | null }) {
           <Glyph.play /> Fortsätt
         </button>
       )}
+      <QuickPlaylists />
     </div>
   );
 }
