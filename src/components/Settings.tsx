@@ -5,8 +5,8 @@ import { APP_VERSION, MODE_LABEL, STATIONS, stationProfile, type StationKey } fr
 import { useStore } from '../state/store';
 import { defaultPrefs, prefs, updatePrefs, type OverrideDuration, type Prefs } from '../state/prefs';
 import { chooseMode, departuresP, deviationsP, DEMO, modeChoice, offline, playbackP, settingsFocus, changeStation, weatherP, playlists, loadPlaylists } from '../state/app';
-import { beginLogin, configureSpotify, disconnect, grantedScopes, missingScopes, RECONNECT_MSG, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
-import { fully } from '../services/brightness';
+import { beginLogin, configureSpotify, disconnect, grantedScopes, listDevices, type SpeakerOption, missingScopes, RECONNECT_MSG, redirectUri, spotifyConn, spotifyError } from '../services/spotify';
+import { fully, fullyWifi, wifiName } from '../services/brightness';
 import { formatTime } from '../utils/time';
 import { Overlay } from './Views';
 
@@ -15,6 +15,40 @@ function Row({ label, children, id }: { label: string; children: ComponentChildr
 }
 
 const ago = (t: number | null) => (t ? formatTime(t) : '–');
+
+/** Default speaker: chosen from the devices Spotify sees. Saved by name, because Cast device ids change. */
+function SpeakerPicker({ value, connected, onChange }: { value: string; connected: boolean; onChange: (v: string) => void }) {
+  const [list, setList] = useState<SpeakerOption[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = () => {
+    if (DEMO) { setList([{ name: 'Living Room speaker', type: 'CastAudio', active: true, restricted: false }, { name: 'Köket', type: 'Speaker', active: false, restricted: false }, { name: 'iPhone', type: 'Smartphone', active: false, restricted: false }]); return; }
+    if (!connected) return;
+    setErr(null);
+    listDevices().then(setList).catch((e) => setErr(e instanceof Error ? e.message : 'Fel'));
+  };
+  useEffect(load, [connected]);
+  const names = (list ?? []).map((d) => d.name);
+  const missing = !names.some((n) => n.toLocaleLowerCase('sv-SE') === value.toLocaleLowerCase('sv-SE'));
+  return (
+    <>
+      <Row label="Standardhögtalare" id="s-spk">
+        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <select id="s-spk" value={value} onChange={(e) => onChange((e.currentTarget as HTMLSelectElement).value)}>
+            {missing && <option value={value}>{value} (syns inte just nu)</option>}
+            {(list ?? []).map((d) => (
+              <option key={d.name} value={d.name} disabled={d.restricted}>{d.name}{d.active ? ' · spelar' : ''}{d.restricted ? ' · kan inte styras' : ''}</option>
+            ))}
+          </select>
+          <button class="btn" onClick={load} disabled={!connected && !DEMO}>Sök</button>
+        </div>
+      </Row>
+      {err && <div class="sp-error">{err}</div>}
+      {list && missing && (
+        <div class="note">{value} syns inte för Spotify just nu. Google-högtalare dyker ofta upp först när de har använts från Spotify-appen en gång, tryck sedan Sök.</div>
+      )}
+    </>
+  );
+}
 
 /** Pin up to four playlists for the quick buttons; none pinned = the first four. */
 function FavoritePicker({ favorites, onChange }: { favorites: string[]; onChange: (f: string[]) => void }) {
@@ -206,10 +240,7 @@ export function Settings() {
           <Row label="Redirect URI" id="s-ru"><span class="val">{redirectUri()}</span></Row>
           {conn === 'connected' && <Row label="Behörigheter" id="s-scope"><span class="val" style={{ fontSize: '0.875rem' }}>{grantedScopes()}</span></Row>}
           <Row label="Aktiv enhet" id="s-dev"><span class="val">{s.data?.deviceName ?? '–'}</span></Row>
-          <Row label="Högtalare för snabbknappar" id="s-spk">
-            <Field id="s-spk" value={p.spotify.speaker} placeholder="Living Room speaker"
-              onCommit={(v) => set((x) => { x.spotify.speaker = v.trim() || 'Living Room speaker'; })} />
-          </Row>
+          <SpeakerPicker value={p.spotify.speaker} connected={conn === 'connected'} onChange={(v) => set((x) => { x.spotify.speaker = v; })} />
           {conn === 'connected' && <FavoritePicker favorites={p.spotify.favorites} onChange={(f) => set((x) => { x.spotify.favorites = f; })} />}
           <div style={{ display: 'flex', gap: '0.75rem', marginTop: '0.75rem', flexWrap: 'wrap' }}>
             {conn !== 'connected' ? (
@@ -230,7 +261,14 @@ export function Settings() {
         <div class="set-group">
           <h3>System</h3>
           <Row label="Version" id="s-v"><span class="val">{APP_VERSION}</span></Row>
-          <Row label="Nätverk" id="s-net"><span class="val">{isOffline ? 'Offline' : 'Online'}</span></Row>
+          <Row label="Nätverk" id="s-net"><span class="val">{isOffline ? 'Offline' : 'Online'}{wifiName() ? ` · ${wifiName()}` : ''}</span></Row>
+          <Row label="Wi-Fi">
+            {fullyWifi() ? (
+              <button class="btn" onClick={() => { try { fullyWifi()!.openWifiSettings(); } catch { /* interface disabled */ } }}>Byt Wi-Fi-nätverk</button>
+            ) : (
+              <span class="val">Byts i Androids inställningar (knappen kräver Fully Kiosk med JavaScript-gränssnittet på)</span>
+            )}
+          </Row>
           <Row label="Väder senast" id="s-lw"><span class="val">{ago(w.updatedAt)}{w.error ? ` · ${w.error}` : ''}</span></Row>
           <Row label="Avgångar senast" id="s-ld"><span class="val">{ago(d.updatedAt)}{d.error ? ` · ${d.error}` : ''}</span></Row>
           <Row label="Störningar senast" id="s-lv"><span class="val">{ago(v.updatedAt)}{v.error ? ` · ${v.error}` : ''}</span></Row>

@@ -31,3 +31,19 @@ export function applyBrightness(mode: Mode, nightIdle: boolean, hw: Record<Mode,
   const pct = Math.max(1, Math.min(100, hw[mode] * (nightIdle ? 0.7 : 1)));
   try { f.setScreenBrightness!(Math.round((pct / 100) * 255)); } catch { /* interface disabled */ }
 }
+
+// ---------- Wi-Fi via Fully Kiosk (same JavaScript Interface requirement) ----------
+interface FullyWifi { openWifiSettings?: () => void; getWifiSsid?: () => string; isWifiConnected?: () => boolean }
+
+/** Fully's Wi-Fi helpers, or null outside Fully / with the JavaScript Interface off. A web page can't change Wi-Fi itself. */
+export function fullyWifi(): Required<Pick<FullyWifi, 'openWifiSettings'>> & FullyWifi | null {
+  const f = (window as unknown as { fully?: FullyWifi }).fully;
+  return f && typeof f.openWifiSettings === 'function' ? (f as Required<Pick<FullyWifi, 'openWifiSettings'>> & FullyWifi) : null;
+}
+
+export function wifiName(): string | null {
+  try {
+    const s = fullyWifi()?.getWifiSsid?.();
+    return s ? s.replace(/^"|"$/g, '') : null; // Android wraps SSIDs in quotes
+  } catch { return null; }
+}

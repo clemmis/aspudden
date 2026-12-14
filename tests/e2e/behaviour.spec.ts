@@ -229,3 +229,27 @@ test('category icons start a random playlist; the card opens the full browser; h
   await dlg.getByRole('button', { name: /Spotify-inställningar/ }).click();
   await expect(page.locator('#set-spotify')).toBeInViewport();
 });
+
+test('settings: default speaker from Spotify devices; Wi-Fi button only inside Fully Kiosk (demo)', async ({ page }) => {
+  await page.goto('?demo=true&mode=day');
+  await page.getByRole('button', { name: /Visningsläge/ }).click();
+  await page.getByRole('button', { name: 'Inställningar' }).click();
+  await expect(page.locator('#s-spk')).toHaveValue('Living Room speaker');
+  await page.locator('#s-spk').selectOption('Köket');
+  await expect(page.locator('#s-spk')).toHaveValue('Köket');
+  await expect(page.getByRole('button', { name: 'Byt Wi-Fi-nätverk' })).toHaveCount(0);
+
+  await page.addInitScript(() => {
+    (window as unknown as { fully: unknown; wifiOpened: number }).wifiOpened = 0;
+    (window as unknown as { fully: unknown }).fully = {
+      openWifiSettings: () => { (window as unknown as { wifiOpened: number }).wifiOpened++; },
+      getWifiSsid: () => '"Hemma-5G"',
+    };
+  });
+  await page.reload();
+  await page.getByRole('button', { name: /Visningsläge/ }).click();
+  await page.getByRole('button', { name: 'Inställningar' }).click();
+  await expect(page.getByText('Online · Hemma-5G')).toBeVisible();
+  await page.getByRole('button', { name: 'Byt Wi-Fi-nätverk' }).click();
+  expect(await page.evaluate(() => (window as unknown as { wifiOpened: number }).wifiOpened)).toBe(1);
+});

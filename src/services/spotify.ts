@@ -365,3 +365,14 @@ export async function searchPlaylists(query: string, signal?: AbortSignal): Prom
   }
   return out;
 }
+
+export interface SpeakerOption { name: string; type: string; active: boolean; restricted: boolean }
+
+/** Devices Spotify can see right now (for the default-speaker picker). */
+export async function listDevices(): Promise<SpeakerOption[]> {
+  const res = await api('/me/player/devices');
+  if (!res.ok) throw new HttpError(res.status, 'Kunde inte hämta Spotify-enheter');
+  const raw = ((await res.json()) as { devices?: (RawDevice & { type?: string; is_active?: boolean })[] }).devices ?? [];
+  return raw.filter((d) => typeof d.name === 'string' && d.name.trim())
+    .map((d) => ({ name: d.name!.trim(), type: d.type ?? '', active: d.is_active === true, restricted: d.is_restricted === true }));
+}
