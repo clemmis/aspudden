@@ -4,7 +4,7 @@ import { useStore } from '../state/store';
 import { loadPlaylists, nudgeVolume, pendingVolume, playbackP, playRandom, randomBusy, shownVolume, startedFrom, playlists, quickBusy, quickPlay, quickTiles, spotifyCommand, view } from '../state/app';
 import { MUSIC_CATEGORIES } from '../config/defaults';
 import { prefs } from '../state/prefs';
-import { spotifyConn, spotifyError, progressAt } from '../services/spotify';
+import { spotifyConn, spotifyError, progressAt, tileUri } from '../services/spotify';
 import { now } from '../utils/clock';
 import { CAT_ICON, Glyph, I, Icon } from './Icons';
 
@@ -198,7 +198,7 @@ export function Spotify({ mode }: { mode: Mode }) {
   const p = st.data;
   const hasTrack = conn === 'connected' && p && p.hasDevice && p.title;
   const sf = useStore(startedFrom);
-  const from = sf && p?.contextUri === 'spotify:playlist:' + sf.tile.id ? sf : null;
+  const from = sf && p?.contextUri === tileUri(sf.tile) ? sf : null;
   const extended = mode === 'evening' || mode === 'night' || mode === 'day';
 
   return (

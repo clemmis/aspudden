@@ -44,7 +44,7 @@ export interface Prefs {
   };
 }
 
-export interface FavoritePlaylist { id: string; name: string; image: string | null }
+export interface FavoritePlaylist { id: string; name: string; image: string | null; kind?: 'album' }
 export const MAX_FAVORITES = 12;
 const PLAYLIST_ID = /^[0-9A-Za-z]{10,40}$/;
 
@@ -56,7 +56,7 @@ function validFavorites(raw: unknown[]): FavoritePlaylist[] {
     if (!f || typeof f.id !== 'string' || !PLAYLIST_ID.test(f.id) || out.some((o) => o.id === f.id)) continue;
     const name = typeof f.name === 'string' ? f.name.slice(0, 200) : '';
     const image = typeof f.image === 'string' && /^https:\/\//.test(f.image) && f.image.length < 500 ? f.image : null;
-    out.push({ id: f.id, name, image });
+    out.push({ id: f.id, name, image, ...(f.kind === 'album' ? { kind: 'album' as const } : {}) });
   }
   return out.slice(0, MAX_FAVORITES);
 }

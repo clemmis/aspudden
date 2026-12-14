@@ -114,19 +114,35 @@ export const SPOTIFY_SCOPES = [
   'user-library-read',
 ];
 
-/** Playlist categories in the Spotify view. Playlists come from Spotify's playlist search for `query`. */
-export type CategoryKey = 'favorites' | 'mine' | 'cozy' | 'dinner' | 'taylor' | 'swedish' | 'emo' | 'dance' | 'folk' | 'rock' | 'country';
-export interface MusicCategory { key: CategoryKey; label: string; query: string | null }
+/**
+ * Playlist categories in the Spotify view. Each query runs once (Spotify gives personal apps 10 results per search)
+ * and the results are interleaved. Tuned 2026-12-14 to the household's own descriptions.
+ */
+export type CategoryKey = 'favorites' | 'mine' | 'cozy' | 'dinner' | 'taylor' | 'swedish' | 'emo' | 'dance' | 'folk' | 'rock' | 'country' | 'work';
+export interface CategoryQuery { q: string; type?: 'playlist' | 'album' }
+export interface MusicCategory { key: CategoryKey; label: string; query: CategoryQuery[] | null }
+const pl = (...qs: string[]): CategoryQuery[] => qs.map((q) => ({ q }));
 export const MUSIC_CATEGORIES: MusicCategory[] = [
   { key: 'favorites', label: 'Favoriter', query: null }, // starred playlists (prefs.spotify.favorites)
   { key: 'mine', label: 'Liked Songs', query: null }, // Liked Songs + the user's own and followed playlists (as in Spotify's library)
-  { key: 'cozy', label: 'Mysigt', query: 'cozy' },
-  { key: 'dinner', label: 'Middag', query: 'dinner' },
-  { key: 'taylor', label: 'Taylor Swift', query: 'Taylor Swift' },
-  { key: 'swedish', label: 'Svenskt', query: 'svenska' },
-  { key: 'emo', label: 'Emo', query: 'emo' },
-  { key: 'dance', label: 'Dans (EDM)', query: 'edm dance' },
-  { key: 'folk', label: 'Folk', query: 'folk' },
-  { key: 'rock', label: 'Rock', query: 'rock' },
-  { key: 'country', label: 'Country', query: 'country' },
+  // café, fireplace, calm acoustic (Ed Sheeran, Bon Iver), "blue hour"
+  { key: 'cozy', label: 'Mysigt', query: pl('cafe music', 'fireplace acoustic', 'ed sheeran bon iver chill', 'blue hour calm songs') },
+  // the same feel, a bit more upbeat: dinner with friends
+  { key: 'dinner', label: 'Middag', query: pl('dinner with friends', 'dinner party', 'upbeat acoustic dinner', 'feel good acoustic') },
+  // folklore and The Tortured Poets Department as albums, plus greatest hits and mixes
+  { key: 'taylor', label: 'Taylor Swift', query: [
+    { q: 'album:folklore artist:"Taylor Swift"', type: 'album' },
+    { q: 'album:"THE TORTURED POETS DEPARTMENT" artist:"Taylor Swift"', type: 'album' },
+    { q: 'Taylor Swift greatest hits' }, { q: 'Taylor Swift mix' },
+  ] },
+  // modern Swedish radio hits + summer on a sailing boat
+  { key: 'swedish', label: 'Svenskt', query: pl('svenska radiohits', 'svenska hits 2026', 'svensk sommar', 'sommar i skärgården') },
+  { key: 'emo', label: 'Emo', query: pl('green day panic at the disco', 'emo hits 2000s', 'pop punk 2000s') },
+  // clubbing around 2010: Swedish House Mafia, Kygo, Avicii
+  { key: 'dance', label: 'Dans (EDM)', query: pl('swedish house mafia', 'kygo avicii', 'club hits 2010', 'edm 2010s') },
+  { key: 'folk', label: 'Folk', query: pl('noah kahan', 'carter faith', 'indie folk', 'folk pop') },
+  { key: 'rock', label: 'Rock', query: pl('red hot chili peppers foo fighters', 'alternative rock classics', '90s 00s rock') },
+  { key: 'country', label: 'Country', query: pl('american country hits', 'country hits', 'modern country') },
+  // background for working: white noise, ambience, elevator music, soft office
+  { key: 'work', label: 'Jobb', query: pl('white noise', 'ambient work', 'elevator music', 'soft office music') },
 ];

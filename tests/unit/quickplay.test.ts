@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { configureSpotify, findDevice, normalizePlayback, normalizePlaylists, playLikedOn, playPlaylistOn, searchPlaylists } from '../../src/services/spotify';
+import { configureSpotify, findDevice, normalizePlayback, normalizePlaylists, playLikedOn, playPlaylistOn, searchPlaylists, tileUri } from '../../src/services/spotify';
 import { validatePrefs } from '../../src/state/prefs';
 
 const PL = '37i9dQZF1DXcBWIGoYBM5M';
@@ -88,25 +88,28 @@ describe('volume and search', () => {
     const q = normalizePlayback({ device: { id: 'tv', name: 'TV', volume_percent: null, supports_volume: false } }, 0);
     expect([q.volume, q.supportsVolume]).toEqual([null, false]);
   });
-  it('searches two pages of 10 (the 2026 dev-mode cap), skips null items and duplicates', async () => {
+  it('runs each category query once (10-result cap), interleaves themes, skips nulls and duplicates, plays albums as albums', async () => {
     localStorage.setItem('hemma.spotify.tokens', JSON.stringify({ access: 'A', refresh: 'R', expiresAt: Date.now() + 3600_000, scope: '' }));
     configureSpotify('abcdefghijklmnopqrstuvwxyz123456');
     const urls: string[] = [];
-    const page = (n: number) => Array.from({ length: 10 }, (_, i) => (i === 3 ? null : { id: `pl${String(n + i).padStart(10, '0')}`, name: `P${n + i}`, images: [] }));
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       urls.push(url);
-      const off = Number(new URL(url).searchParams.get('offset'));
-      const items = off === 0 ? page(0) : [...page(10).slice(0, 4), { id: 'pl0000000000', name: 'dup', images: [] }];
+      const sp = new URL(url).searchParams;
+      if (sp.get('type') === 'album') return new Response(JSON.stringify({ albums: { items: [{ id: 'folklore0001', name: 'folklore', images: [] }] } }), { status: 200 });
+      const tag = sp.get('q') === 'cafe music' ? 'a' : 'b';
+      const items = [{ id: `${tag}00000000001`, name: `${tag}1`, images: [] }, null, { id: `${tag}00000000002`, name: `${tag}2`, images: [] }, { id: 'a00000000001', name: 'dup', images: [] }];
       return new Response(JSON.stringify({ playlists: { items } }), { status: 200 });
     }));
-    const out = await searchPlaylists('cozy');
+    const out = await searchPlaylists([{ q: 'cafe music' }, { q: 'fireplace' }, { q: 'album:folklore', type: 'album' }]);
     vi.unstubAllGlobals();
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
     expect(new URL(urls[0]).searchParams.get('limit')).toBe('10');
-    expect(new URL(urls[0]).searchParams.get('type')).toBe('playlist');
     expect(new URL(urls[0]).searchParams.has('market')).toBe(false); // from_token 403s on personal-tier apps
-    expect(out).toHaveLength(9 + 3);
+    expect(out.map((t) => t.name)).toEqual(['a1', 'b1', 'folklore', 'a2', 'b2']);
+    expect(tileUri(out[2])).toBe('spotify:album:folklore0001');
+    expect(tileUri(out[0])).toBe('spotify:playlist:a00000000001');
   });
+
 });
 
 describe('switching music while something plays', () => {

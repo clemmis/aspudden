@@ -312,7 +312,10 @@ export async function loadPlaylists(force = false): Promise<void> {
 export function favoriteTiles(st: PlaylistsState, favorites: FavoritePlaylist[]): spotify.PlaylistTile[] {
   const list = st.list ?? [];
   return favorites
-    .map((f) => { const hit = list.find((p) => p.id === f.id); return { id: f.id, name: f.name || hit?.name || '', image: f.image ?? hit?.image ?? null }; })
+    .map((f): spotify.PlaylistTile => {
+      const hit = list.find((p) => p.id === f.id);
+      return { id: f.id, name: f.name || hit?.name || '', image: f.image ?? hit?.image ?? null, ...(f.kind ? { kind: f.kind } : {}) };
+    })
     .filter((f) => f.name);
 }
 
@@ -334,7 +337,7 @@ export function toggleFavorite(t: spotify.PlaylistTile): boolean {
   const favs = prefs.get().spotify.favorites;
   if (favs.some((f) => f.id === t.id)) { updatePrefs((x) => { x.spotify.favorites = favs.filter((f) => f.id !== t.id); }); return true; }
   if (favs.length >= MAX_FAVORITES) return false;
-  updatePrefs((x) => { x.spotify.favorites = [...favs, { id: t.id, name: t.name, image: t.image }]; });
+  updatePrefs((x) => { x.spotify.favorites = [...favs, { id: t.id, name: t.name, image: t.image, ...(t.kind ? { kind: t.kind } : {}) }]; });
   return true;
 }
 
@@ -346,7 +349,7 @@ export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
     if (DEMO) {
       const t = now();
       playbackP.state.set({ ...playbackP.state.get(), data: {
-        ...spotify.normalizePlayback(null, t), hasDevice: true, deviceName: speaker, deviceId: 'demo-living-room', volume: 40, supportsVolume: true, contextUri: 'spotify:playlist:' + tile.id, isPlaying: true, trackId: 'demo-' + tile.id,
+        ...spotify.normalizePlayback(null, t), hasDevice: true, deviceName: speaker, deviceId: 'demo-living-room', volume: 40, supportsVolume: true, contextUri: spotify.tileUri(tile), isPlaying: true, trackId: 'demo-' + tile.id,
         title: tile.name, artists: 'Spellista', album: tile.name, artSmall: tile.image, artLarge: tile.image, durationMs: 240_000,
       } });
       return;
@@ -354,7 +357,7 @@ export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
     const cur = playbackP.state.get().data;
     const active = cur?.hasDevice ? cur.deviceId : null;
     if (tile.id === spotify.LIKED_ID) await spotify.playLikedOn(speaker, active);
-    else await spotify.playPlaylistOn(tile.id, speaker, active);
+    else await spotify.playTileOn(tile, speaker, active);
     spotify.spotifyError.set(null);
     setTimeout(() => playbackP.refresh(), 800);
   } catch (e) {
@@ -366,7 +369,7 @@ export async function quickPlay(tile: spotify.PlaylistTile): Promise<void> {
 
 // ---------------- playlist categories ----------------
 export interface CategoryState { list: spotify.PlaylistTile[] | null; error: string | null; loading: boolean }
-const CAT_KEY = 'hemma.spotify.categories';
+const CAT_KEY = 'hemma.spotify.categories.v2'; // v2: refined multi-query categories
 const CAT_TTL = 24 * 3600_000;
 export const categoryLists = createStore<Partial<Record<CategoryKey, CategoryState>>>({});
 
@@ -379,7 +382,7 @@ export async function loadCategory(key: CategoryKey, force = false): Promise<voi
   if (key === 'mine' || key === 'favorites') return loadPlaylists(force);
   const cat = MUSIC_CATEGORIES.find((c) => c.key === key);
   const cur = categoryLists.get()[key];
-  if (!cat?.query || cur?.loading || (cur?.list && !force)) return;
+  if (!cat?.query?.length || cur?.loading || (cur?.list && !force)) return;
   const setCat = (v: CategoryState) => categoryLists.set({ ...categoryLists.get(), [key]: v });
   if (DEMO) { setCat({ list: demoSearch(cat.label, BASE), error: null, loading: false }); return; }
   const cached = catCache()[key];

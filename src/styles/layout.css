@@ -384,7 +384,7 @@ input, select { font: inherit; }
 /* ---------------- Category icons (home card) ---------------- */
 .cat-strip { display: flex; justify-content: space-between; margin-top: auto; padding-top: 0.75rem; }
 .cat-ico {
-  width: 2.5rem; height: 2.5rem; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  width: 2.375rem; height: 2.375rem; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   color: var(--text-2); background: var(--row-hi-bg); border: 1px solid var(--row-hi-border);
 }
 .cat-ico svg { width: 1.125rem; height: 1.125rem; }

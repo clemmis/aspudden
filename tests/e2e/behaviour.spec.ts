@@ -210,7 +210,7 @@ test('recovers from a stale page whose script 404s (old deploy cached), never wh
 test('category icons start a random playlist; the card opens the full browser; home volume buttons (demo)', async ({ page }) => {
   await page.goto('?demo=true&mode=day');
   const card = page.locator('.area-spotify');
-  await expect(card.locator('.cat-ico')).toHaveCount(9);
+  await expect(card.locator('.cat-ico')).toHaveCount(10);
   await expect(card.locator('.sp-vol-val')).toHaveText('40 %');
   const up = card.getByRole('button', { name: 'Höj volymen' });
   await up.click(); await up.click(); await up.click();

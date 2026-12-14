@@ -272,7 +272,8 @@ export function fmtMs(ms: number): string {
 }
 
 // ---------- Playlists and quick start on a named speaker ----------
-export interface PlaylistTile { id: string; name: string; image: string | null }
+export interface PlaylistTile { id: string; name: string; image: string | null; kind?: 'album' }
+export const tileUri = (t: Pick<PlaylistTile, 'id' | 'kind'>) => `spotify:${t.kind === 'album' ? 'album' : 'playlist'}:${t.id}`;
 
 const DEVICE_KEY = 'hemma.spotify.device'; // last seen id of the target speaker, keyed by name
 
@@ -320,6 +321,10 @@ export const speakerMissing = (name: string) =>
  */
 export async function playPlaylistOn(playlistId: string, speaker: string, activeDeviceId: string | null = null): Promise<void> {
   return playOn({ context_uri: `spotify:playlist:${playlistId}` }, speaker, activeDeviceId);
+}
+
+export async function playTileOn(t: PlaylistTile, speaker: string, activeDeviceId: string | null = null): Promise<void> {
+  return playOn({ context_uri: tileUri(t) }, speaker, activeDeviceId);
 }
 
 type PlayBody = { context_uri: string } | { uris: string[] };
@@ -379,22 +384,35 @@ function startPlayback(body: PlayBody, deviceId: string): Promise<Response> {
   });
 }
 
-/** Playlist search. Since Feb 2026 dev-mode apps get at most 10 results per call, so two pages are fetched. */
-export async function searchPlaylists(query: string, signal?: AbortSignal): Promise<PlaylistTile[]> {
+export interface SearchQuery { q: string; type?: 'playlist' | 'album' }
+
+/**
+ * Runs each query once (dev/personal apps get at most 10 results per call since Feb 2026) and interleaves the
+ * results, so a category mixes all its themes instead of being dominated by the first query.
+ */
+export async function searchPlaylists(queries: string | SearchQuery[], signal?: AbortSignal): Promise<PlaylistTile[]> {
+  const qs: SearchQuery[] = typeof queries === 'string' ? [{ q: queries }] : queries;
+  const pages: PlaylistTile[][] = [];
+  for (const sq of qs) {
+    const type = sq.type ?? 'playlist';
+    const q = new URLSearchParams({ q: sq.q, type, limit: '10' });
+    // No market=from_token: it needs the user's country, which Spotify withholds from personal-tier apps (403 "Insufficient client scope").
+    const res = await api('/search?' + q.toString(), {}, signal);
+    if (res.status === 401 || res.status === 403) throw new FatalError(RECONNECT_MSG);
+    if (!res.ok) throw new HttpError(res.status, `Spotify HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
+    const j = (await res.json()) as { playlists?: unknown; albums?: unknown };
+    const page = normalizePlaylists((type === 'album' ? j.albums : j.playlists) ?? { items: [] });
+    pages.push(type === 'album' ? page.map((t) => ({ ...t, kind: 'album' as const })) : page);
+  }
   const out: PlaylistTile[] = [];
   const seen = new Set<string>();
-  for (const offset of [0, 10]) {
-    // No market=from_token: it needs the user's country, which Spotify withholds from personal-tier apps (403 "Insufficient client scope").
-    const q = new URLSearchParams({ q: query, type: 'playlist', limit: '10', offset: String(offset) });
-    const res = await api('/search?' + q.toString(), {}, signal);
-    if (res.status === 401 || res.status === 403) throw new FatalError('Anslut Spotify igen för att söka spellistor');
-    if (!res.ok) throw new HttpError(res.status, `Spotify HTTP ${res.status}`, parseRetryAfter(res.headers.get('Retry-After')));
-    const raw = ((await res.json()) as { playlists?: { items?: unknown[] } }).playlists ?? { items: [] };
-    const page = normalizePlaylists(raw);
-    for (const p of page) if (!seen.has(p.id)) { seen.add(p.id); out.push(p); }
-    if ((raw.items?.length ?? 0) < 10) break; // count raw items: Spotify pads results with nulls
+  for (let i = 0; i < 10; i++) {
+    for (const page of pages) {
+      const t = page[i];
+      if (t && !seen.has(t.id)) { seen.add(t.id); out.push(t); }
+    }
   }
-  return out;
+  return out.slice(0, 32);
 }
 
 export interface SpeakerOption { name: string; type: string; active: boolean; restricted: boolean }
